@@ -385,6 +385,58 @@ The plugin counts `#clientChecks`. If there are 2+ entries, it uses `StudioTestS
 
 ---
 
+## Auto-Run: No Clicks
+
+The plugin runs by itself when the place says it is an **evals build**. A place is an evals build when `ReplicatedStorage` has the attribute `OpenGameEval`. A place without the attribute is left alone, so the plugin can stay installed while you work on other places.
+
+| `OpenGameEval` | What runs |
+|----------------|-----------|
+| `"reference"` | Every eval in `ServerStorage.Evals`: `setup()` → `reference()` → `check_scene()` → play-mode checks. The same as clicking **Run** on each row. |
+| `"agent"` | The one eval in `ServerStorage.Evals`: `setup()`, then the plugin waits. Something else edits the place (an AI agent working through Studio's MCP server, or you). Setting `OpenGameEvalPhase` to `"check"` then runs `check_scene()` and the play-mode checks on what was left. `reference()` never runs. |
+
+The run reports through two more attributes on `ReplicatedStorage`:
+
+| Attribute | Value |
+|-----------|-------|
+| `OpenGameEvalPhase` | `"running"`, then `"done"`. In agent mode it is `"ready"` between `setup()` and your `"check"`. |
+| `OpenGameEvalResult` | JSON, written just before `"done"`: `{ "error": "", "evals": { "<name>": { "passed": true, "checks": 3, "passes": 3, "fails": 0, "error": "", "warning": "", "failures": [] } } }`. `failures` lists the messages of the failed checks. The top-level `error` is set when nothing could run (no eval in the folder, or more than one in agent mode). |
+
+An eval passes when no check failed and nothing errored, the rule the panel uses for "ALL PASSED".
+
+The attribute can be saved in the place file, so the run starts when Studio opens the place, or set later:
+
+```lua
+-- Command bar, or any code that can reach the edit DataModel
+game.ReplicatedStorage:SetAttribute("OpenGameEval", "reference")
+```
+
+A driver then waits for the phase and reads the result:
+
+```lua
+local RS = game:GetService("ReplicatedStorage")
+while RS:GetAttribute("OpenGameEvalPhase") ~= "done" do task.wait(0.5) end
+return RS:GetAttribute("OpenGameEvalResult")
+```
+
+- To run again in the same session, clear `OpenGameEval` and set it again.
+- A place saved after a finished run (`OpenGameEvalPhase` is `"done"`) does not run again just by being opened.
+- Only the edit DataModel runs evals. Studio also loads plugins into the DataModels of a play test, and the plugin does nothing there.
+- Play-mode checks use `StudioTestService`, so they need a Studio with a window.
+
+### Without Installing the Plugin
+
+A Studio that can't have the plugin installed (a build machine driven over MCP) can run the same code. Put the plugin's modules in the place as a folder under `game.LoadedCode` (the evals' scans of the place skip it) and boot them from plugin-level code:
+
+```lua
+-- runner: a Folder holding the ModuleScripts of EvalPlugin/src (all but init.server.lua)
+-- and its EvalUtils folder
+require(runner.AutoRun).boot(runner)
+```
+
+`boot` injects `LoadedCode.EvalUtils`, makes `ServerStorage.Evals` when it is missing and then behaves as the installed plugin does.
+
+---
+
 ## Interpreting Results
 
 | Term | Meaning |
@@ -411,7 +463,7 @@ The plugin counts `#clientChecks`. If there are 2+ entries, it uses `StudioTestS
 
 - **Up to 8 clients.** `StudioTestService:ExecuteMultiplayerTestAsync` supports at most 8 simulated clients per test.
 - **Assets** (`includeAssets`) must be manually inserted into the place. The plugin does not auto-import `.rbxm` files.
-- **No assistant invocation.** The plugin runs your reference solution only — it does not invoke the Roblox AI Assistant.
+- **No assistant invocation.** The plugin does not invoke the Roblox AI Assistant. It runs your reference solution, or in auto-run's agent mode it checks what another agent did to the place.
 - **Module caching.** The plugin bypasses Roblox's `require()` cache, so edits are reflected immediately. Click **Refresh** only when adding/removing eval ModuleScripts.
 
 ---
@@ -424,13 +476,13 @@ You can inspect every line of the plugin directly in Studio:
 2. Expand it to see all child ModuleScripts.
 3. Double-click any script to open it in the Script Editor.
 
-The source is also available in the repository at `studio_driven_eval/plugin/src/`.
+The source is also in this repository at `EvalPlugin/src/`. `rojo build EvalPlugin -o EvalPlugin/EvalRunner.rbxm` builds the plugin file from it.
 
 ---
 
 ## Plugin Source Code Reference
 
-The plugin is a single Script (`init.server.lua`) with four ModuleScript children and a folder of bundled utilities.
+The plugin is a single Script (`init.server.lua`) with five ModuleScript children and a folder of bundled utilities.
 
 ### `init.server.lua` — Entry Point
 
@@ -462,6 +514,12 @@ The core execution engine for edit-mode testing:
 4. **Runs `setup()` → `reference()` → `check_scene()`** in sequence with `pcall` error handling.
 5. **Wraps `expect()`** to capture per-check pass/fail details for the UI.
 6. **`undoPreviousRun()`** — compares current container contents against the snapshot and destroys any instance that wasn't present before the eval ran. This is how the **Reset** button works — it removes only eval-created instances without touching manual edits.
+
+`EvalRunner.run()` is two steps that auto-run's agent mode calls apart: `EvalRunner.setup()` loads the eval and runs `setup()`, and `EvalRunner.check()` runs `reference()` (when asked to) and `check_scene()`. The eval table lives between the two, because `setup()` and the checks share its upvalues.
+
+### `AutoRun.lua` — Running Without the Panel
+
+Watches the `OpenGameEval` attribute on `ReplicatedStorage` and runs the evals as described under "Auto-Run: No Clicks". It uses `EvalDiscovery`, `EvalRunner` and `PlayModeRunner` and nothing from the panel, so `AutoRun.boot()` can start it in a Studio where the plugin is not installed.
 
 ### `PlayModeRunner.lua` — Play-Mode Checks
 

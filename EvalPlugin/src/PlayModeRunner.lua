@@ -372,4 +372,24 @@ function PlayModeRunner.execute(evalInfo: { name: string, module: ModuleScript, 
 	return if decodeOk and type(results) == "table" then results else {}
 end
 
+--- Merge play-mode result entries into an edit-mode result table
+function PlayModeRunner.merge(result: any, playResults: { any })
+	for _, pr in playResults do
+		result.checks += pr.checks or 0
+		result.passes += pr.passes or 0
+		result.fails += pr.fails or 0
+		if pr.error and pr.error ~= "" then
+			result.error = (if result.error ~= "" then result.error .. "\n" else "") .. pr.error
+		end
+		local src = pr.source or "?"
+		local idx = pr.index
+		local prefix = if idx then `[{src}:{idx}]` else `[{src}]`
+		table.insert(result.details, {
+			index = #result.details + 1,
+			passed = (pr.fails or 0) == 0,
+			message = `{prefix} {pr.passes or 0}/{pr.checks or 0} passed`,
+		})
+	end
+end
+
 return PlayModeRunner

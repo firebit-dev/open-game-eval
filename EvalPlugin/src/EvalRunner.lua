@@ -103,7 +103,53 @@ function EvalRunner.undoPreviousRun()
 	preRunSnapshot = {}
 end
 
-function EvalRunner.run(evalInfo: { name: string, module: ModuleScript, meta: any }, loadedCode: Folder): EvalResult
+local LOADED_CODE_NAME = "LoadedCode"
+
+-- Puts a fresh copy of the bundled EvalUtils modules under game.LoadedCode, where eval files require them from.
+function EvalRunner.injectEvalUtils(source: Instance): Folder
+	local loadedCode = game:FindFirstChild(LOADED_CODE_NAME)
+	if not loadedCode then
+		loadedCode = Instance.new("Folder")
+		loadedCode.Name = LOADED_CODE_NAME
+		loadedCode.Parent = game
+	end
+
+	local existing = loadedCode:FindFirstChild("EvalUtils")
+	if existing then existing:Destroy() end
+
+	local evalUtilsFolder = Instance.new("Folder")
+	evalUtilsFolder.Name = "EvalUtils"
+	evalUtilsFolder.Parent = loadedCode
+
+	for _, child in source:GetChildren() do
+		if child:IsA("ModuleScript") then
+			child:Clone().Parent = evalUtilsFolder
+		end
+	end
+
+	return loadedCode :: Folder
+end
+
+-- An eval that is loaded and set up, waiting for its checks. The eval table is kept because
+-- setup() and the checks share its upvalues (values setup() read from the place).
+export type Session = {
+	eval: any,
+	evalStorage: any,
+	utils_checks: any,
+	errors: { string },
+}
+
+local function failed(message: string): EvalResult
+	return {
+		checks = 0, passes = 0, fails = 0,
+		interruptions = {}, error = message, warning = "",
+		details = {},
+	}
+end
+
+-- Loads the eval and runs its setup(). Returns a session for EvalRunner.check,
+-- or nil and the result to report when the eval can't be loaded.
+function EvalRunner.setup(evalInfo: { name: string, module: ModuleScript, meta: any }, loadedCode: Folder, needsReference: boolean): (Session?, EvalResult?)
 	local utils_checks = getUtilsChecks(loadedCode)
 	local utils_runs = getUtilsRuns(loadedCode)
 
@@ -112,7 +158,6 @@ function EvalRunner.run(evalInfo: { name: string, module: ModuleScript, meta: an
 
 	local evalStorage = createEvalStorage()
 	local errors: { string } = {}
-	local details: { { index: number, passed: boolean, message: string } } = {}
 
 	-- Snapshot containers BEFORE running so we know what to keep on reset
 	preRunSnapshot = snapshotContainers()
@@ -124,31 +169,17 @@ function EvalRunner.run(evalInfo: { name: string, module: ModuleScript, meta: an
 	clone:Destroy()
 
 	if not ok2 then
-		return {
-			checks = 0, passes = 0, fails = 0,
-			interruptions = {}, error = "Failed to load eval: " .. tostring(eval), warning = "",
-			details = {},
-		}
+		return nil, failed("Failed to load eval: " .. tostring(eval))
 	end
 
 	if type(eval) ~= "table" then
-		return {
-			checks = 0, passes = 0, fails = 0,
-			interruptions = {}, error = "Eval module did not return a table", warning = "",
-			details = {},
-		}
+		return nil, failed("Eval module did not return a table")
 	end
 
-	-- Check that reference exists
-	if type(eval.reference) ~= "function" then
-		return {
-			checks = 0, passes = 0, fails = 0,
-			interruptions = {}, error = "Eval has no reference() function", warning = "",
-			details = {},
-		}
+	if needsReference and type(eval.reference) ~= "function" then
+		return nil, failed("Eval has no reference() function")
 	end
 
-	-- 1. setup
 	if type(eval.setup) == "function" then
 		local ok, err = pcall(eval.setup, evalStorage)
 		if not ok then
@@ -156,10 +187,20 @@ function EvalRunner.run(evalInfo: { name: string, module: ModuleScript, meta: an
 		end
 	end
 
-	-- 2. reference
-	local refOk, refErr = pcall(eval.reference, evalStorage)
-	if not refOk then
-		table.insert(errors, "reference() error: " .. tostring(refErr))
+	return { eval = eval, evalStorage = evalStorage, utils_checks = utils_checks, errors = errors }, nil
+end
+
+-- Runs check_scene on the place as it stands: after reference() when runReference is set,
+-- else on whatever was done to the place since setup().
+function EvalRunner.check(session: Session, runReference: boolean): EvalResult
+	local eval, evalStorage, utils_checks, errors = session.eval, session.evalStorage, session.utils_checks, session.errors
+	local details: { { index: number, passed: boolean, message: string } } = {}
+
+	if runReference then
+		local refOk, refErr = pcall(eval.reference, evalStorage)
+		if not refOk then
+			table.insert(errors, "reference() error: " .. tostring(refErr))
+		end
 	end
 
 	-- Wrap expect to capture per-check details
@@ -174,7 +215,7 @@ function EvalRunner.run(evalInfo: { name: string, module: ModuleScript, meta: an
 		})
 	end
 
-	-- 3. check_scene (edit mode)
+	-- check_scene (edit mode)
 	if eval.check_scene then
 		local ok, err = pcall(function()
 			utils_checks.runChecks(eval.check_scene, {}, "scene", "Scene Check", evalStorage)
@@ -198,6 +239,15 @@ function EvalRunner.run(evalInfo: { name: string, module: ModuleScript, meta: an
 		warning = utils_checks.warning or "",
 		details = details,
 	}
+end
+
+-- setup() -> reference() -> check_scene()
+function EvalRunner.run(evalInfo: { name: string, module: ModuleScript, meta: any }, loadedCode: Folder): EvalResult
+	local session, failure = EvalRunner.setup(evalInfo, loadedCode, true)
+	if not session then
+		return failure :: EvalResult
+	end
+	return EvalRunner.check(session, true)
 end
 
 return EvalRunner
