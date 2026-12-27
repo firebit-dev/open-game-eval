@@ -38,10 +38,30 @@ local resultConn = resultEvent.OnServerEvent:Connect(function(_player, resultJso
 	if ok and parsed then table.insert(clientResults, parsed) end
 end)
 
--- Run server-side checks
+-- Run server-side checks once the session is steady: a check that times the game must not
+-- start in the slow frames of a starting play test or of a joining player
 task.wait(1)
+do
+	local Players = game:GetService("Players")
+	local RunService = game:GetService("RunService")
+	local start = os.clock()
+	local function joined()
+		local players = Players:GetPlayers()
+		if #players < math.max(1, expectedClients) then return false end
+		for _, player in players do
+			if not player.Character then return false end
+		end
+		return true
+	end
+	while not joined() and os.clock() - start < 20 do task.wait(0.25) end
+	local steady = 0
+	while steady < 30 and os.clock() - start < 30 do
+		steady = if RunService.Heartbeat:Wait() < 0.1 then steady + 1 else 0
+	end
+end
 
 local allResults = {}
+local failures = {}
 
 local LoadedCode = game:FindFirstChild("LoadedCode")
 if not LoadedCode then
@@ -67,6 +87,12 @@ else
 				utils_checks.warning = ""
 				utils_checks.printPrefix = "[EvalRunner:Server]"
 
+				local expect = utils_checks.expect
+				utils_checks.expect = function(cond, message, ...)
+					if not cond then table.insert(failures, tostring(message)) end
+					return expect(cond, message, ...)
+				end
+
 				local errors = {}
 
 				if eval.check_game then
@@ -88,6 +114,7 @@ else
 					checks = utils_checks.checks,
 					passes = utils_checks.passes,
 					fails = utils_checks.fails,
+					failures = failures,
 					error = if #errors > 0 then table.concat(errors, "\n") else "",
 				})
 			end
@@ -206,6 +233,13 @@ utils_checks.interruptions = {}
 utils_checks.warning = ""
 utils_checks.printPrefix = "[EvalRunner:Client" .. myIndex .. "]"
 
+local failures = {}
+local expect = utils_checks.expect
+utils_checks.expect = function(cond, message, ...)
+	if not cond then table.insert(failures, tostring(message)) end
+	return expect(cond, message, ...)
+end
+
 local errors = {}
 local fn = eval.runConfig.clientChecks[myIndex]
 local ok3, err = pcall(function()
@@ -219,6 +253,7 @@ resultEvent:FireServer(HttpService:JSONEncode({
 	checks = utils_checks.checks,
 	passes = utils_checks.passes,
 	fails = utils_checks.fails,
+	failures = failures,
 	error = if #errors > 0 then table.concat(errors, "\n") else "",
 }))
 ]]
@@ -389,6 +424,9 @@ function PlayModeRunner.merge(result: any, playResults: { any })
 			passed = (pr.fails or 0) == 0,
 			message = `{prefix} {pr.passes or 0}/{pr.checks or 0} passed`,
 		})
+		for _, message in pr.failures or {} do
+			table.insert(result.details, { index = #result.details + 1, passed = false, message = `{prefix} {message}` })
+		end
 	end
 end
 

@@ -399,7 +399,7 @@ The run reports through two more attributes on `ReplicatedStorage`:
 | Attribute | Value |
 |-----------|-------|
 | `OpenGameEvalPhase` | `"running"`, then `"done"`. In agent mode it is `"ready"` between `setup()` and your `"check"`. |
-| `OpenGameEvalResult` | JSON, written just before `"done"`: `{ "error": "", "evals": { "<name>": { "passed": true, "checks": 3, "passes": 3, "fails": 0, "error": "", "warning": "", "failures": [] } } }`. `failures` lists the messages of the failed checks. The top-level `error` is set when nothing could run (no eval in the folder, or more than one in agent mode). |
+| `OpenGameEvalResult` | JSON, written just before `"done"`: `{ "error": "", "evals": { "<name>": { "passed": true, "checks": 3, "passes": 3, "fails": 0, "error": "", "warning": "", "failures": [] } } }`. `failures` lists the messages of the failed checks, the play-mode ones prefixed `[server]` or `[client:N]`. The top-level `error` is set when nothing could run (no eval in the folder, or more than one in agent mode). |
 
 An eval passes when no check failed and nothing errored, the rule the panel uses for "ALL PASSED".
 
@@ -530,7 +530,7 @@ Handles runtime checks using `StudioTestService` for automated play-mode testing
 2. **`inject(evalInfo, clientCount)`** — prepares the edit DataModel for a play-mode test:
    - **Replicates `LoadedCode`** into `ReplicatedStorage` by rebuilding the folder with fresh `ModuleScript` instances (not `Clone()`, which can fail on already-required modules). This ensures client DataModels in multi-client tests can access EvalUtils.
    - Creates a **`RemoteEvent`** (`_EvalRunnerResultEvent`) and **`RemoteFunction`** (`_EvalRunnerAssignIndex`) in `ReplicatedStorage` for server-client coordination.
-   - Injects a **`Script`** into `ServerScriptService` that: sets up the `RemoteFunction` handler to assign client indexes, runs `check_game` + `serverCheck`, waits for all client results via `RemoteEvent`, then calls `StudioTestService:EndTest()` with combined JSON results.
+   - Injects a **`Script`** into `ServerScriptService` that: sets up the `RemoteFunction` handler to assign client indexes, waits for the players' characters and for 30 frames in a row under 0.1 s (at most 30 s, so a check that times the game doesn't start in the slow first frames of a play test), runs `check_game` + `serverCheck`, waits for all client results via `RemoteEvent`, then calls `StudioTestService:EndTest()` with combined JSON results.
    - Injects a **`LocalScript`** into `StarterPlayerScripts` that: copies `LoadedCode` from `ReplicatedStorage` to `game` root (for module compatibility), waits for the character to be fully alive, gets its assigned index from the server, overrides `utils_runs.sendKeyEvent`/`sendMouseButtonClick` with the non-privileged `VirtualInput` API (`UserInputService:CreateVirtualInput()`), runs `clientChecks[myIndex]`, and fires results back to the server.
    - Clones the **eval module** into `ReplicatedStorage` as `_EvalRunnerModule` so client scripts can `require()` it.
    - All injected instances are tagged with `_EvalRunnerPlayMode` for cleanup.
