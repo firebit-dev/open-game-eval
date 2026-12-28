@@ -49,7 +49,7 @@ What it does put there: `game.LoadedCode`, and before a play test `StarterPlayer
 
 ## When a reference fails its own checks
 
-The tasks were written for a hosted runner that ran the play checks in the place's own DataModel, with no real client. Run every task's reference before scoring anything on it; so far the failures were of these kinds:
+The tasks were written for Roblox's hosted runner. Going by what they assume (a `LocalPlayer` in a server check, state from edit time still alive in the play checks), it ran the play checks in the place's own DataModel, with no real client. Run every task's reference before scoring anything on it; so far the failures were of these kinds:
 
 - The reference adds its fix beside the broken thing instead of replacing it, and the two fight (two scripts on one remote, two wells at random spots). The reference has to remove or disable the broken one.
 - A check waits a fixed second or less for something the client reports: a touch, a fall, a teleport. Poll for several seconds instead.
