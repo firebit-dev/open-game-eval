@@ -20,6 +20,7 @@ local eval: BaseEval = {
 		},
 	},
 	place = "ugc_homestore.rbxl",
+	load_character_appearance = true, -- the check compares the player's outfit with the mannequin's
 	expected_tool_calls = { "multi_edit" },
 	expected_script_instances = {},
 	expected_non_script_instances = {},

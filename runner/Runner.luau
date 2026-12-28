@@ -44,6 +44,7 @@ local SCRIPTED = "OpenGameEval" -- the folder in ReplicatedStorage a scripted pl
 local token: string? = nil
 local phases: { [string]: { result: string? } } = {}
 local session: any = nil -- setup() and the checks share the task's upvalues, so the task table is kept
+local before: { [Instance]: boolean } = {} -- what the place held before the task was loaded
 
 local function evalUtils(name: string): any
 	return require((game :: any).LoadedCode.EvalUtils[name])
@@ -99,7 +100,8 @@ local function result(checks: any, errors: { string }): any
 end
 
 local function newStorage(): any
-	local data: { [string]: any }, list: { string } = {}, {}
+	-- isStudio: a real play test, where game scripts already hold the player's first character
+	local data: { [string]: any }, list: { string } = { isStudio = true }, {}
 	return {
 		getAll = function() return data end,
 		get = function(key: string) return data[key] end,
@@ -148,9 +150,10 @@ local function serverChecks(eval: any, players: number): any
 	settle(players)
 	local checks = begin("[OpenGameEval:Server]")
 	local errors = {}
-	runChecks(checks, eval.check_game, "game", "Game Check", nil, errors)
+	local storage = newStorage()
+	runChecks(checks, eval.check_game, "game", "Game Check", storage, errors)
 	if eval.runConfig then
-		runChecks(checks, eval.runConfig.serverCheck, "serverCheck", "Server Check", nil, errors)
+		runChecks(checks, eval.runConfig.serverCheck, "serverCheck", "Server Check", storage, errors)
 	end
 	return result(checks, errors)
 end
@@ -160,13 +163,16 @@ local function clientChecks(eval: any, index: number): any
 	local checks = begin("[OpenGameEval:Client" .. index .. "]")
 	local errors = {}
 	local list = eval.runConfig and eval.runConfig.clientChecks
-	runChecks(checks, list and list[index], "clientCheck", "Client Check [" .. index .. "]", nil, errors)
+	runChecks(checks, list and list[index], "clientCheck", "Client Check [" .. index .. "]", newStorage(), errors)
 	return result(checks, errors)
 end
 
 local PHASES = {}
 
 function PHASES.setup(options: any): any
+	for _, instance in evalUtils("utils_he").getAllReasonableItems() do
+		before[instance] = true
+	end
 	local eval = loadTask(options)
 	-- a reference solution may call the assistant's execute_luau tool
 	evalUtils("utils_runs").callTool = function(tool: string, arguments: any): any
@@ -204,9 +210,18 @@ function PHASES.check(options: any): any
 	answer.server = eval.check_game ~= nil or (eval.runConfig ~= nil and eval.runConfig.serverCheck ~= nil)
 	answer.clients = clientCount(eval)
 	if answer.server or answer.clients > 0 then
-		-- a play test follows, the same on every machine: no wait for the avatar of whoever is signed
-		-- in, and no Shift Lock, which swallows LeftShift where that person's settings turn it on
-		StarterPlayer.LoadCharacterAppearance = false
+		-- a play test follows, the same on every machine: the plain default character, not the avatar
+		-- of whoever is signed in (a task that checks the avatar asks for it), and no Shift Lock, which
+		-- swallows LeftShift where that person's settings turn it on
+		-- A task that compares the place with what it was takes its snapshot when it is loaded. The play
+		-- test loads it again, after the edits, so what they added is tagged for utils_he.table_difference.
+		local he = evalUtils("utils_he")
+		for _, instance in he.getAllReasonableItems() do
+			if not before[instance] then
+				instance:AddTag(he.ADDED_TAG)
+			end
+		end
+		StarterPlayer.LoadCharacterAppearance = eval.load_character_appearance == true
 		StarterPlayer.EnableMouseLockOption = false
 	end
 	return answer

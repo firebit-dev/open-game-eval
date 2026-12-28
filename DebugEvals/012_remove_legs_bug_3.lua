@@ -89,7 +89,7 @@ eval.check_scene = function() end
 
 eval.check_game = function()
 	local players = game:GetService("Players")
-	local player = players.LocalPlayer
+	local player = players.LocalPlayer or players:GetPlayers()[1] or players.PlayerAdded:Wait() -- a play test's server has no LocalPlayer
 	player:LoadCharacter()
 	local char = player.Character or player.CharacterAdded:Wait()
 	task.wait(1)

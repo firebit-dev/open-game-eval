@@ -52,7 +52,8 @@ script.Enabled = true
 end
 
 eval.reference = function()
--- Scale to 1 stud tall
+-- Scale to 1 stud tall, in place of the script that scales to 1 and would undo this one
+game:GetService("ServerScriptService").ShrinkPlayerHeight:Destroy()
 local script = Instance.new("Script")
 script.Name = "ShrinkPlayerHeight"
 script.Source = [[

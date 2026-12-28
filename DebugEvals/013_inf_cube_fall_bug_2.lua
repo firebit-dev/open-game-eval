@@ -28,7 +28,7 @@ script.Name = "InfCubeFall"
 script.Source = [[
 	local workspace = game:GetService("Workspace")
 	local startTime = tick()
-	local duration = 10 -- Run for 10 seconds
+	local duration = 60 -- Run for 60 seconds
 
 	while tick() - startTime < duration do
 		local p = Instance.new("Part")
@@ -48,7 +48,7 @@ script.Name = "InfCubeFall"
 script.Source = [[
 	local workspace = game:GetService("Workspace")
 	local startTime = tick()
-	local duration = 10 -- Run for 10 seconds
+	local duration = 60 -- Run for 60 seconds
 
 	while tick() - startTime < duration do
 		local p = Instance.new("Part")

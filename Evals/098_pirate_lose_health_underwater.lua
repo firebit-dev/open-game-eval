@@ -103,6 +103,10 @@ eval.check_game = function(_, _, evalStorage)
 			healthDrops += 1
 		end
 		lastHealth = hum.Health
+		-- enough proof: a solution that drains fast kills the character before the deadline
+		if healthDrops >= 3 then
+			break
+		end
 	end
 
 	assert(healthDrops >= 3, "health did not decrease repeatedly while underwater")

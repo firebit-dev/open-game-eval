@@ -52,7 +52,8 @@ end
 
 eval.check_game = function()
 	local players = game:GetService("Players")
-	local char = players.LocalPlayer.Character
+	local player = players.LocalPlayer or players:GetPlayers()[1] or players.PlayerAdded:Wait() -- a play test's server has no LocalPlayer
+	local char = player.Character or player.CharacterAdded:Wait()
 
 	for _, v in ipairs(char:GetDescendants()) do
 		if v:IsA("BasePart") then

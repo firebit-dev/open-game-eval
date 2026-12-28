@@ -173,6 +173,13 @@ return CoinController
 ]=]
     end
 
+	-- the place's own CoinsScript answers the same remote: left running, whichever script sets
+	-- OnServerInvoke last wins
+	local original = game:GetService("ServerScriptService"):FindFirstChild("CoinsScript", true)
+	if original then
+		original.Enabled = false
+	end
+
     local overrideScript = Instance.new("Script")
     overrideScript.Name = "InfiniteCoinPickupOverride"
     

@@ -13,36 +13,22 @@ utils.descendantsOfClass = function(className, descList)
 	return out
 end
 
+-- What a play test's edits added: the task took t1 when the play test loaded it, after the edits, so
+-- there the runner's tag says what is new
+utils.ADDED_TAG = "OpenGameEvalAdded"
+
 utils.table_difference = function(t1, t2)
-	local out = {}
-	local cache = {}
-	local first_t2 = t2[1] -- pop first element, it's gonna get compared to t1 as its converted to a dict
-
-	if not first_t2 then
-		warn("No differences between the tables detected.")
-		return {} -- No differences
-	end
-
-	table.remove(t2, 1)
-
-	local exists = false
+	local old = {}
 	for _, v in ipairs(t1) do
-		cache[v] = true
-		if v == first_t2 then
-			exists = true
-		end
+		old[v] = true
 	end
-
-	if not exists then
-		table.insert(out, first_t2)
-	end
-
+	local playing = game:GetService("RunService"):IsRunning()
+	local out = {}
 	for _, v in ipairs(t2) do
-		if not cache[v] then
+		if not old[v] or (playing and typeof(v) == "Instance" and v:HasTag(utils.ADDED_TAG)) then
 			table.insert(out, v)
 		end
 	end
-
 	return out
 end
 

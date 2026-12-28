@@ -81,9 +81,12 @@ utils.loadPlayerScripts = function()
 
 	local StarterPlayerScripts = StarterPlayer:FindFirstChildOfClass("StarterPlayerScripts")
 	for _, instance in StarterPlayerScripts:GetChildren() do
-		local clonedInstance = instance:Clone()
-		clonedInstance.Parent = PlayerScripts
-		warn(clonedInstance:GetFullName() .. " cloned to PlayerScripts")
+		-- a real play test has copied these already, and what Studio put there itself can't be cloned
+		local clonedInstance = if PlayerScripts:FindFirstChild(instance.Name) then nil else instance:Clone()
+		if clonedInstance then
+			clonedInstance.Parent = PlayerScripts
+			warn(clonedInstance:GetFullName() .. " cloned to PlayerScripts")
+		end
 	end
 
 	local PlayerScriptsLoader = PlayerScripts:WaitForChild("PlayerScriptsLoader", 5)

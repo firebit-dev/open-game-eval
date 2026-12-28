@@ -97,7 +97,8 @@ eval.check_game = function()
 
 			local lostHealth = false
 
-			for i = 1, 8, 1 do
+			-- up to 6 s a fire: the touch is the client's to report, and it can take over a second
+			for i = 1, 50, 1 do
 				lostHealth = false
 				task.wait(0.1)
 				rootPart.CFrame = FirePart.CFrame

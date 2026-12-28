@@ -45,10 +45,12 @@ The runner starts the test through `StudioTestService`, the play test's own scri
 - The task file. It holds the checks and the reference solution, so it travels with the calls and is never parented: an agent that searches the place finds neither. (`scripted` is the exception: by then the agent is done.)
 - The later phases. Each needs the token of the first call.
 
-What it does put there: `game.LoadedCode`, and before a play test `StarterPlayer.LoadCharacterAppearance = false` (no wait for an avatar) and `StarterPlayer.EnableMouseLockOption = false` (Shift Lock swallows LeftShift on a machine whose Roblox settings turn it on, so a check that presses it passed on one machine and failed on the next).
+What it does put there: `game.LoadedCode`, and before a play test `StarterPlayer.LoadCharacterAppearance = false` (the plain default character on every machine, not the avatar of whoever is signed in; a task that checks the avatar sets `load_character_appearance = true`) and `StarterPlayer.EnableMouseLockOption = false` (Shift Lock swallows LeftShift on a machine whose Roblox settings turn it on, so a check that presses it passed on one machine and failed on the next), and the tag `OpenGameEvalAdded` on every instance the place gained since the task was loaded. A task that compares the place with a snapshot takes the snapshot when it is loaded, and the play test loads it again, after the edits: there `utils_he.table_difference` reads the tag.
 
 ## Notes
 
 - One task a Studio session: the runner keeps a phase's result, and `setup()` changes the place.
 - A check that times the game starts only after the players have a character and 30 frames in a row took under 0.1 s. The first frames of a play test stall.
+- A play check's third argument is a storage whose `isStudio` is true: a real play test, where the game's scripts already hold the player's first character.
+- A play test's server has no `Players.LocalPlayer`. A server check takes `Players:GetPlayers()[1]`.
 - `run` is the whole interface. `scriptedServer` and `scriptedClient` are what the scripts of a `scripted` play test call.

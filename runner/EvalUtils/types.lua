@@ -84,6 +84,9 @@ export type BaseEval = {
 		clientChecks: { Check }?,
 	}?,
 
+	-- the play test's player gets the signed-in account's avatar instead of the plain default character
+	load_character_appearance: boolean?,
+
 	-- use this to avoid making network requests via GetObjectsAsync for assets like trees and npcs
 	includeAssets: { string }?,
 

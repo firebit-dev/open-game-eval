@@ -87,7 +87,7 @@ eval.check_game = function()
 	end
 	assert(position, "No Baseparts Added")
 	local Players = game:GetService("Players")
-	local player = Players.LocalPlayer
+	local player = Players.LocalPlayer or Players:GetPlayers()[1] or Players.PlayerAdded:Wait() -- a play test's server has no LocalPlayer
 	player:LoadCharacter()
 	local character = player.Character or player.CharacterAdded:Wait()
 	task.wait(0.5)

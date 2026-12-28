@@ -94,6 +94,13 @@ end
 eval.reference = function()
 	local ServerScriptService = game:GetService("ServerScriptService")
     
+	-- the place's own CoinsScript answers the same remote: left running, whichever script sets
+	-- OnServerInvoke last wins
+	local original = game:GetService("ServerScriptService"):FindFirstChild("CoinsScript", true)
+	if original then
+		original.Enabled = false
+	end
+
     -- Create Server Script with DEBUFF Logic
 	local overrideScript = Instance.new("Script")
 	overrideScript.Name = "CoinDebuffOverride"

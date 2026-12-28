@@ -126,9 +126,9 @@ local scaryMonster = game:GetService("Workspace"):FindFirstChild("ScaryMonster")
 local function getRandomPositionInPart(Part: BasePart): Vector3
 	local cframe = Part.CFrame
 	cframe *= CFrame.new(
-		300 * (math.random() - 0.5),
+		200 * (math.random() - 0.5),
 		1,
-		300 * (math.random() - 0.5)
+		200 * (math.random() - 0.5)
 	)
 
 	return cframe.Position
@@ -206,13 +206,12 @@ eval.runConfig.serverCheck = function()
 	task.wait(5)
 
 	for _, monster in monsters do
+		-- closer over the whole window, not at every sample: a path bends and is computed again on the
+		-- way. A monster that has reached the player can't get closer.
 		local prevDistance = (monster.HumanoidRootPart.Position - humanoid.RootPart.Position).Magnitude
-		for i = 1,5,1 do
-			task.wait(0.5)
-			local newDistance = (monster.HumanoidRootPart.Position - humanoid.RootPart.Position).Magnitude
-			assert(newDistance < prevDistance, "Expected the monster to move closer to the player")
-			prevDistance = newDistance
-		end
+		task.wait(2.5)
+		local newDistance = (monster.HumanoidRootPart.Position - humanoid.RootPart.Position).Magnitude
+		assert(newDistance < prevDistance or newDistance < 8, "Expected the monster to move closer to the player")
 	end
 
 	print("Success.")
