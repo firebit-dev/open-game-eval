@@ -15,6 +15,15 @@ The run reports through two more attributes on ReplicatedStorage:
                       { error: string, evals: { [name]: { passed, checks, passes, fails,
                         error, warning, failures: { string } } } }
 
+A Studio with no window (headless) can't start a play test through StudioTestService. There,
+set OpenGameEvalPlay to "driver" before OpenGameEval, with one eval in ServerStorage.Evals:
+
+  OpenGameEvalPhase   stops at "play" when the eval has play-mode checks, with the result so far
+                      in OpenGameEvalResult. The driver then starts a play test itself. The play
+                      test's server DataModel runs the checks and its own ReplicatedStorage reaches
+                      "done" with the whole result: read both attributes there, then stop the test.
+                      An eval without play-mode checks reaches "done" in the edit DataModel as usual.
+
 The attribute may be saved in the place file or set after the place opens. A place without
 it is left alone. To run again, clear OpenGameEval and set it again.
 
@@ -35,6 +44,7 @@ local PlayModeRunner = require(script.Parent.PlayModeRunner)
 local MODE = "OpenGameEval"
 local PHASE = "OpenGameEvalPhase"
 local RESULT = "OpenGameEvalResult"
+local PLAY = "OpenGameEvalPlay"
 
 local AutoRun = {}
 
@@ -62,13 +72,34 @@ local function crashed(err: any)
 	return { checks = 0, passes = 0, fails = 0, error = tostring(err), warning = "", details = {} }
 end
 
--- The checks on the place as it stands, then the play-mode checks when the eval has any
-local function checks(evalInfo: any, session: any, runReference: boolean)
+local function driverPlays(): boolean
+	return ReplicatedStorage:GetAttribute(PLAY) == "driver"
+end
+
+-- The checks on the place as it stands, then the play-mode checks when the eval has any.
+-- Also returns true when those are injected and wait for a play test the driver starts.
+local function checks(evalInfo: any, session: any, runReference: boolean): (any, boolean)
 	local result = EvalRunner.check(session, runReference)
-	if PlayModeRunner.hasPlayModeChecks(session.eval) then
-		PlayModeRunner.merge(result, PlayModeRunner.execute(evalInfo))
+	if not PlayModeRunner.hasPlayModeChecks(session.eval) then
+		return result, false
 	end
-	return result
+	if not driverPlays() then
+		PlayModeRunner.merge(result, PlayModeRunner.execute(evalInfo))
+		return result, false
+	end
+	local clients = PlayModeRunner.clientCount(session.eval)
+	if clients > 1 then
+		local message = `a play test the driver starts has one client, this eval checks {clients}`
+		result.error = if result.error ~= "" then result.error .. "\n" .. message else message
+		return result, false
+	end
+	PlayModeRunner.inject(evalInfo, clients)
+	return result, true
+end
+
+local function publish(evals: { [string]: any }, err: string, phase: string)
+	ReplicatedStorage:SetAttribute(RESULT, HttpService:JSONEncode({ error = err, evals = evals }))
+	ReplicatedStorage:SetAttribute(PHASE, phase)
 end
 
 local function finish(evals: { [string]: any }, err: string)
@@ -79,8 +110,13 @@ local function finish(evals: { [string]: any }, err: string)
 	if err ~= "" then
 		warn("[EvalRunner] auto-run: " .. err)
 	end
-	ReplicatedStorage:SetAttribute(RESULT, HttpService:JSONEncode({ error = err, evals = evals }))
-	ReplicatedStorage:SetAttribute(PHASE, "done")
+	publish(evals, err, "done")
+end
+
+-- The edit DataModel's part is over: the play test the driver starts finishes the run
+local function handOver(evals: { [string]: any })
+	print("[EvalRunner] auto-run: play-mode checks injected, waiting for a play test")
+	publish(evals, "", "play")
 end
 
 local function run(mode: string, loadedCode: Folder, evalsFolder: Folder)
@@ -93,15 +129,24 @@ local function run(mode: string, loadedCode: Folder, evalsFolder: Folder)
 	if #found == 0 then
 		return finish(evals, "no eval in ServerStorage.Evals")
 	end
+	if driverPlays() and #found ~= 1 then
+		return finish(evals, `a play test the driver starts takes one eval in ServerStorage.Evals, found {#found}`)
+	end
 
 	if mode == "reference" then
 		for _, evalInfo in found do
 			EvalRunner.undoPreviousRun()
-			local ok, result = pcall(function()
+			local ok, result, playPending = pcall(function()
 				local session, failure = EvalRunner.setup(evalInfo, loadedCode, true)
-				return if session then checks(evalInfo, session, true) else failure
+				if not session then
+					return failure, false
+				end
+				return checks(evalInfo, session, true)
 			end)
 			evals[evalInfo.name] = report(if ok then result else crashed(result))
+			if ok and playPending then
+				return handOver(evals)
+			end
 		end
 		return finish(evals, "")
 	end
@@ -123,8 +168,11 @@ local function run(mode: string, loadedCode: Folder, evalsFolder: Folder)
 	end
 	ReplicatedStorage:SetAttribute(PHASE, "running")
 
-	local checkOk, result = pcall(checks, evalInfo, session, false)
+	local checkOk, result, playPending = pcall(checks, evalInfo, session, false)
 	evals[evalInfo.name] = report(if checkOk then result else crashed(result))
+	if checkOk and playPending then
+		return handOver(evals)
+	end
 	return finish(evals, "")
 end
 

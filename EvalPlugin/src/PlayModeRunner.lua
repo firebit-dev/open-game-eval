@@ -135,7 +135,32 @@ for _, cr in clientResults do
 	table.insert(allResults, cr)
 end
 
-StudioTestService:EndTest(HttpService:JSONEncode(allResults))
+if ReplicatedStorage:GetAttribute("OpenGameEvalPhase") == "play" then
+	-- A driver started this play test (auto-run with OpenGameEvalPlay = "driver"), so there is no
+	-- StudioTestService call to answer: the run ends here, on this DataModel's copy of the attributes
+	local report = HttpService:JSONDecode(ReplicatedStorage:GetAttribute("OpenGameEvalResult"))
+	local r = report.evals["]] .. evalName .. [["]
+	for _, pr in allResults do
+		r.checks += pr.checks
+		r.passes += pr.passes
+		r.fails += pr.fails
+		if pr.error ~= "" then
+			r.error = if r.error ~= "" then r.error .. "\n" .. pr.error else pr.error
+		end
+		local prefix = if pr.index then "[" .. pr.source .. ":" .. pr.index .. "]" else "[" .. pr.source .. "]"
+		if pr.fails > 0 then
+			table.insert(r.failures, prefix .. " " .. pr.passes .. "/" .. pr.checks .. " passed")
+		end
+		for _, message in pr.failures or {} do
+			table.insert(r.failures, prefix .. " " .. message)
+		end
+	end
+	r.passed = r.fails == 0 and r.error == ""
+	ReplicatedStorage:SetAttribute("OpenGameEvalResult", HttpService:JSONEncode(report))
+	ReplicatedStorage:SetAttribute("OpenGameEvalPhase", "done")
+else
+	StudioTestService:EndTest(HttpService:JSONEncode(allResults))
+end
 ]]
 end
 
@@ -272,6 +297,10 @@ function PlayModeRunner.hasPlayModeChecks(eval: any): boolean
 	return false
 end
 
+function PlayModeRunner.clientCount(eval: any): number
+	return if eval.runConfig and eval.runConfig.clientChecks then #eval.runConfig.clientChecks else 0
+end
+
 function PlayModeRunner.inject(evalInfo: { name: string, module: ModuleScript, meta: any }, clientCount: number): ()
 	PlayModeRunner.cleanup()
 
@@ -379,10 +408,7 @@ function PlayModeRunner.execute(evalInfo: { name: string, module: ModuleScript, 
 	evalClone:Destroy()
 	if not ok or type(eval) ~= "table" then return {} end
 
-	local clientCount = 0
-	if eval.runConfig and eval.runConfig.clientChecks then
-		clientCount = #eval.runConfig.clientChecks
-	end
+	local clientCount = PlayModeRunner.clientCount(eval)
 
 	PlayModeRunner.inject(evalInfo, clientCount)
 

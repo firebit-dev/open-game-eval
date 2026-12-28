@@ -421,7 +421,7 @@ return RS:GetAttribute("OpenGameEvalResult")
 - To run again in the same session, clear `OpenGameEval` and set it again.
 - A place saved after a finished run (`OpenGameEvalPhase` is `"done"`) does not run again just by being opened.
 - Only the edit DataModel runs evals. Studio also loads plugins into the DataModels of a play test, and the plugin does nothing there.
-- Play-mode checks use `StudioTestService`, so they need a Studio with a window.
+- The plugin starts play-mode checks through `StudioTestService`, which needs a Studio with a window. A Studio without one runs them too when the driver starts the play test: see "Headless: The Driver Starts Play".
 
 ### Without Installing the Plugin
 
@@ -434,6 +434,22 @@ require(runner.AutoRun).boot(runner)
 ```
 
 `boot` injects `LoadedCode.EvalUtils`, makes `ServerStorage.Evals` when it is missing and then behaves as the installed plugin does.
+
+### Headless: The Driver Starts Play
+
+In a Studio with no window (`RobloxStudio --headless`) a plugin can't start a play test: `StudioTestService:ExecutePlayModeAsync` errors. The driver starts it instead. Set one more attribute before `OpenGameEval`, with one eval in `ServerStorage.Evals`:
+
+```lua
+game.ReplicatedStorage:SetAttribute("OpenGameEvalPlay", "driver")
+game.ReplicatedStorage:SetAttribute("OpenGameEval", "reference") -- or "agent"
+```
+
+1. The edit DataModel runs `setup()`, `reference()` (or waits for the agent) and `check_scene()` as before. An eval without play-mode checks ends on `"done"` there.
+2. An eval with play-mode checks ends on `OpenGameEvalPhase` = `"play"`: its check scripts are in the place and `OpenGameEvalResult` holds the result so far.
+3. The driver starts a play test (Studio's MCP server: `start_stop_play`). A play test copies the place, attributes included, so its server DataModel has the same two attributes.
+4. The server runs the checks, adds them to the result and sets `"done"` on **its own** `ReplicatedStorage`. The driver reads `OpenGameEvalPhase` and `OpenGameEvalResult` there (`execute_luau` on the Server DataModel), then stops the play test.
+
+The edit DataModel stays on `"play"`. A play test started this way has one client, so an eval with more than one client check reports an error instead: run it in a Studio window.
 
 ---
 
@@ -519,7 +535,7 @@ The core execution engine for edit-mode testing:
 
 ### `AutoRun.lua` — Running Without the Panel
 
-Watches the `OpenGameEval` attribute on `ReplicatedStorage` and runs the evals as described under "Auto-Run: No Clicks". It uses `EvalDiscovery`, `EvalRunner` and `PlayModeRunner` and nothing from the panel, so `AutoRun.boot()` can start it in a Studio where the plugin is not installed.
+Watches the `OpenGameEval` attribute on `ReplicatedStorage` and runs the evals as described under "Auto-Run: No Clicks". It uses `EvalDiscovery`, `EvalRunner` and `PlayModeRunner` and nothing from the panel, so `AutoRun.boot()` can start it in a Studio where the plugin is not installed. With `OpenGameEvalPlay` set to `"driver"` it injects the play-mode check scripts and stops on `"play"` instead of starting the play test; the generated server script then finishes the run ("Headless: The Driver Starts Play").
 
 ### `PlayModeRunner.lua` — Play-Mode Checks
 

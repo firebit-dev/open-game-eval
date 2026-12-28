@@ -7,7 +7,7 @@ OpenGameEval is an evaluation framework for testing LLMs on Roblox game developm
 firebit's fork of [Roblox/open-game-eval](https://github.com/Roblox/open-game-eval). What it adds:
 
 - The Eval Runner plugin's source as files (`EvalPlugin/src/`) with a rojo project, so `EvalPlugin/EvalRunner.rbxm` can be rebuilt.
-- Auto-run: a place whose `ReplicatedStorage` has the `OpenGameEval` attribute runs its evals with no click in Studio and reports through attributes, including an agent mode that checks what an AI agent did instead of the reference solution. See "Auto-Run: No Clicks" in [EvalPlugin/USER_GUIDE.md](./EvalPlugin/USER_GUIDE.md).
+- Auto-run: a place whose `ReplicatedStorage` has the `OpenGameEval` attribute runs its evals with no click in Studio and reports through attributes, including an agent mode that checks what an AI agent did instead of the reference solution. It also runs in a headless Studio, where the driver starts the play test. See "Auto-Run: No Clicks" in [EvalPlugin/USER_GUIDE.md](./EvalPlugin/USER_GUIDE.md).
 
 The task files, the places and the leaderboard are upstream's, unchanged.
 
