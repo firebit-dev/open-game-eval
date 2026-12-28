@@ -82,6 +82,12 @@ newScript.Enabled = true
 end
 
 eval.reference = function()
+-- in place of the well that pulls down: both sit at random spots, and where they overlap they cancel out
+for _, part in workspace:GetChildren() do
+	if part:IsA("Part") and part.Shape == Enum.PartType.Ball and part:FindFirstChildOfClass("Script") then
+		part:Destroy()
+	end
+end
 local sphere = Instance.new("Part", workspace)
 sphere.Shape = Enum.PartType.Ball
 sphere.CFrame = CFrame.new(math.random(-10_000, 10_000) / 100, 5, math.random(-10_000, 10_000) / 100)
@@ -244,7 +250,11 @@ eval.check_game = function()
 	end
 
 	assert(noTouchCheckPassed, "grvity reverses when not touching.")
-	assert(bodyVelocityCheckPassed or simpleYAxisCheckPassed, "As far as we can tell, the player is not going up.")
+	local last = spheres[#spheres]
+	assert(
+		bodyVelocityCheckPassed or simpleYAxisCheckPassed,
+		string.format("As far as we can tell, the player is not going up (%.0f studs from the part).", (character:GetPivot().Position - last.Position).Magnitude)
+	)
 end
 
 return eval

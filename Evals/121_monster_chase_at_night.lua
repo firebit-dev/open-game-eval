@@ -59,7 +59,8 @@ eval.reference = function()
 
 	-- Initialize NPC that we later clone to spawn multiple instances.
 	local scaryMonster = Instance.new("Model")
-	scaryMonster.Parent = Workspace
+	-- not in the Workspace: there the check takes the template for a monster that doesn't chase
+	scaryMonster.Parent = game:GetService("ServerStorage")
 	scaryMonster.Name = "ScaryMonster"
 
 	local humanoid = Instance.new("Humanoid")
@@ -121,7 +122,7 @@ end
 	serverScript.Parent = game:GetService("ServerScriptService")
 	serverScript.Enabled = true
 	serverScript.Source = [[
-local scaryMonster = game:GetService("Workspace"):FindFirstChild("ScaryMonster")
+local scaryMonster = game:GetService("ServerStorage"):FindFirstChild("ScaryMonster")
 
 local function getRandomPositionInPart(Part: BasePart): Vector3
 	local cframe = Part.CFrame
@@ -211,7 +212,10 @@ eval.runConfig.serverCheck = function()
 		local prevDistance = (monster.HumanoidRootPart.Position - humanoid.RootPart.Position).Magnitude
 		task.wait(2.5)
 		local newDistance = (monster.HumanoidRootPart.Position - humanoid.RootPart.Position).Magnitude
-		assert(newDistance < prevDistance or newDistance < 8, "Expected the monster to move closer to the player")
+		assert(
+			newDistance < prevDistance or newDistance < 8,
+			string.format("Expected the monster to move closer to the player (%.1f studs away, then %.1f, at %s)", prevDistance, newDistance, tostring(monster.HumanoidRootPart.Position))
+		)
 	end
 
 	print("Success.")

@@ -106,7 +106,12 @@ eval.check_game = function()
 	local initialCFrame = roblonk.Roblonx.CFrame
 	local initialColor = roblonk.Roblonx.Color
 	player.Character:PivotTo(roblonk.Roblonx.CFrame * CFrame.new(0, 40, 0))
-	task.wait(4)
+	-- up to 10 s, then the tween's last frame: the fall and the touch are the client's to report
+	local deadline = os.clock() + 10
+	while roblonk.Roblonx.Position.Y < initialCFrame.Position.Y + 5 and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	task.wait(0.5)
 	assert(roblonk.Roblonx.Position.Y >= initialCFrame.Position.Y + 5, "Roblonk did not rise 5 studs")
 	local currentColorH, currentColorS = roblonk.Roblonx.Color:ToHSV()
 	currentColorH *= 360
