@@ -4,12 +4,12 @@ OpenGameEval is an evaluation framework for testing LLMs on Roblox game developm
 
 ## This fork
 
-firebit's fork of [Roblox/open-game-eval](https://github.com/Roblox/open-game-eval). What it adds:
+firebit's fork of [Roblox/open-game-eval](https://github.com/Roblox/open-game-eval), kept as our own: upstream is no longer maintained.
 
-- The Eval Runner plugin's source as files (`EvalPlugin/src/`) with a rojo project, so `EvalPlugin/EvalRunner.rbxm` can be rebuilt.
-- Auto-run: a place whose `ReplicatedStorage` has the `OpenGameEval` attribute runs its evals with no click in Studio and reports through attributes, including an agent mode that checks what an AI agent did instead of the reference solution. It also runs in a headless Studio, where the driver starts the play test. See "Auto-Run: No Clicks" in [EvalPlugin/USER_GUIDE.md](./EvalPlugin/USER_GUIDE.md).
+- **Our own runner** in place of the Eval Runner plugin: [runner/](./runner/README.md) runs a task in Roblox Studio with no click and no plugin to install, in a Studio with or without a window. A driver calls it phase by phase through Studio's MCP server. The task file never sits in the place, so the agent under test can't read the checks or the reference solution.
+- **Task fixes**, where a task could not pass its own reference solution in Studio: `105_lasertag_friendly_fire` (a workaround for the hosted runner that rewrote scripts from inside the running game) and `011_change_height_to_1_bug_1` (its reference left the broken script in place).
 
-The task files, the places and the leaderboard are upstream's, unchanged.
+The places and the leaderboard are upstream's, unchanged. The sections below describe Roblox's hosted runner as upstream wrote them.
 
 ## Paper
 

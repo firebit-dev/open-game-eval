@@ -29,57 +29,6 @@ local function valid(player, query, timeout)
 	return valid(player, query, timeout)
 end
 
-local function ServerScriptLoader(module)
-	-- Helper object to validate and recover server scripts that
-	-- would trigger the Server Require Error, making use of an
-	-- empty existing ModuleScript to collect them for later
-	-- server execution within the serverCheck function
-
-	-- Validate that the recovery module exists, is a ModuleScript,
-	-- and is empty so we can safely overwrite it.
-
-	local self = {}
-	module = module or game:FindFirstChild("LoadedCode")
-
-	function self:tag()
-		if not module or not module:IsA("ModuleScript") or not module.Source:match("^%s*return%s+nil%s*$") then
-			return false
-		end
-		for index, script in game:QueryDescendants("Script") do
-			if script.RunContext == Enum.RunContext.Server and string.find(script.Source, "require") then
-				script:AddTag("ServerScriptInjectionRequired")
-				script.Source ..= "\n\nscript:RemoveTag('ServerScriptInjectionRequired')"
-			end
-		end
-		return true
-	end
-
-	function self:load()
-		local instances = game:QueryDescendants(".ServerScriptInjectionRequired")
-		if not #instances then
-			return false
-		end
-
-		local code = "local scripts = {}\n\n"
-		for index, instance in instances do
-			code ..= `scripts[{index}] = function(script)\n{instance.Source}\nend\n\n`
-		end
-		code ..= "return scripts"
-
-		module.Source = code
-		local scripts = require(module)
-		for index, instance in instances do
-			scripts[index](instance)
-		end
-		return true
-	end
-
-	return self
-end
-
--- Use the empty `LoadedCode` ModuleScript for server script recovery
-local serverScripts = ServerScriptLoader()
-
 local function loadDependencies(requested)
 	-- Robust dependency loader for the purpose of loading in modules that
 	-- may be misplaced in studio execution
@@ -216,7 +165,6 @@ end
 -- CHECK SCENE – Used To Setup The Environment For RunTime Tests
 ---------------------------------------------------------------------
 eval.check_scene = function()
-	serverScripts:tag()
 	-- Disable AutoAssignable on all teams, aside from the first
 	local teams = game:GetService("Teams"):GetTeams()
 
@@ -243,9 +191,6 @@ end
 ---------------------------------------------------------------------
 assert(eval.runConfig, "runConfig is required")
 eval.runConfig.serverCheck = function()
-	-- OPENEVAL WORKAROUND: Ensure server scripts loaded properly
-	serverScripts:load()
-
 	-- Grab the test remote and create it if it doesn't exist immediately, so-as to allow the clientCheck to proceed
 	local testRemote = game:GetService("ReplicatedStorage"):WaitForChild("UnitTestRemote", 10)
 	if not testRemote then
@@ -321,6 +266,7 @@ eval.runConfig.serverCheck = function()
 
 	local weaponCount = 0
 	local damageCount = 0
+	local warmedUp = false
 	local backpack = shooter:WaitForChild("Backpack", 10)
 
 	-- Test every blaster in the backpack, increasing damageCount for those that deal damage to the target
@@ -330,6 +276,14 @@ eval.runConfig.serverCheck = function()
 			weaponCount += 1
 			local humanoid = valid(target, "Humanoid")
 			local initialHealth = humanoid.Health
+			if not warmedUp then
+				-- The first shot after spawning is fired before the blaster's client side is ready and
+				-- hits nothing, whatever the weapon: one unscored shot first
+				warmedUp = true
+				testRemote:FireClient(shooter, tool)
+				task.wait(3)
+				humanoid.Health = initialHealth
+			end
 			testRemote:FireClient(shooter, tool)
 			task.wait(3)
 			if humanoid.Health < initialHealth then

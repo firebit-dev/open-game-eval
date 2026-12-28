@@ -1,0 +1,54 @@
+# Runner
+
+Runs one OpenGameEval task in Roblox Studio with no click and no plugin to install, in a Studio with or without a window.
+
+- `Runner.luau`: the runner, one module. Its header is the reference for the phases and the results.
+- `EvalUtils/`: the modules the task files require from `game.LoadedCode.EvalUtils`.
+
+Nothing in here starts by itself. A **driver** calls the runner, phase by phase, with plugin-level Luau in the DataModel each phase belongs to. Studio's MCP server does that with `execute_luau` and its `datamodel_type` (`Edit`, `Server`, `Client`); a plugin or the command bar can do the same.
+
+## One run
+
+The driver picks a random token for the run and puts the two folders in the place the first time it calls a DataModel:
+
+```lua
+-- game.LoadedCode (a Folder) holds EvalUtils (a Folder of ModuleScripts) and Runner (a ModuleScript)
+return require(game.LoadedCode.Runner).run(token, phase, options, wait)
+```
+
+The first call of a phase starts it. Every call waits up to `wait` seconds and answers the phase's result as a JSON string, or `running`: call again with `options` nil until the result comes.
+
+| Step | DataModel | Call | What happens |
+|------|-----------|------|--------------|
+| 1 | Edit | `run(token, "setup", { name = ..., source = ... })` | The task file is loaded from `source` and its `setup()` runs. |
+| 2 | Edit | nothing | The work under test: an AI agent edits the place. A do-nothing run skips this. |
+| 3 | Edit | `run(token, "check", { reference = false })` | `check_scene` runs. With `reference = true` the task's own `reference()` runs first, in place of step 2. |
+| 4 | | start a play test (`start_stop_play`) | Only when the check result says `server` is true or `clients` is 1. |
+| 5 | Server | `run(token, "play", { name = ..., source = ... })` | `check_game` and `runConfig.serverCheck`. |
+| 6 | Client | `run(token, "play", { name = ..., source = ... })` | `runConfig.clientChecks[1]`. Start both sides before waiting for either: a server check may wait for what a client check does. The Client has no `game.LoadedCode` until the driver puts it there. |
+| 7 | | stop the play test | |
+
+A result is `{ phase, side, checks, passes, fails, failures, error }`: `failures` holds the messages of the failed checks, `error` what broke outside a check. The task passed when no result has a failed check or an error; a run in which no check ran at all proves nothing.
+
+## A play test with several players
+
+A task with more than one client check (`clients` over 1 in the check result) needs that many players. Play has one, and a Studio with no window refuses to start a test with more. In a Studio with a window, replace steps 4 to 7 with one call in Edit:
+
+```lua
+return require(game.LoadedCode.Runner).run(token, "scripted", { name = ..., source = ..., clients = 2 }, wait)
+```
+
+The runner starts the test through `StudioTestService`, the play test's own scripts run every side's checks and the answer is `{ phase, side, parts }`, one result a side.
+
+## What the runner keeps out of the place
+
+- The task file. It holds the checks and the reference solution, so it travels with the calls and is never parented: an agent that searches the place finds neither. (`scripted` is the exception: by then the agent is done.)
+- The later phases. Each needs the token of the first call.
+
+What it does put there: `game.LoadedCode`, and before a play test `StarterPlayer.LoadCharacterAppearance = false` (no wait for an avatar) and `StarterPlayer.EnableMouseLockOption = false` (Shift Lock swallows LeftShift on a machine whose Roblox settings turn it on, so a check that presses it passed on one machine and failed on the next).
+
+## Notes
+
+- One task a Studio session: the runner keeps a phase's result, and `setup()` changes the place.
+- A check that times the game starts only after the players have a character and 30 frames in a row took under 0.1 s. The first frames of a play test stall.
+- `run` is the whole interface. `scriptedServer` and `scriptedClient` are what the scripts of a `scripted` play test call.

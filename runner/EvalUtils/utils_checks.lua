@@ -14,6 +14,7 @@ utils.fails = 0
 utils.passes = 0
 utils.interruptions = {}
 utils.warning = ""
+utils.failures = {} -- the messages of the failed checks, in order
 
 local logService: types.CustomLogService = {
 	GetLogHistory = function()
@@ -36,6 +37,7 @@ function utils.expect(cond: any, message: string?, ...)
 	utils.checks += 1
 	if not cond then
 		utils.fails += 1
+		table.insert(utils.failures, tostring(message))
 		local details = if message then " Details: " .. tostring(message) else ""
 		if utils.verbose >= 1 then
 			print(`{utils.printPrefix} - Check {utils.checks}: FAILURE.` .. details, ...)
