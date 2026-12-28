@@ -21,7 +21,7 @@ The first call of a phase starts it. Every call waits up to `wait` seconds and a
 | Step | DataModel | Call | What happens |
 |------|-----------|------|--------------|
 | 1 | Edit | `run(token, "setup", { name = ..., source = ... })` | The task file is loaded from `source` and its `setup()` runs. |
-| 2 | Edit | nothing | The work under test: an AI agent edits the place. A do-nothing run skips this. |
+| 2 | Edit | nothing | The work under test: an AI agent edits the place. A do-nothing run skips this. See below. |
 | 3 | Edit | `run(token, "check", { reference = false })` | `check_scene` runs. With `reference = true` the task's own `reference()` runs first, in place of step 2. |
 | 4 | | start a play test (`start_stop_play`) | Only when the check result says `server` is true or `clients` is 1. |
 | 5 | Server | `run(token, "play", { name = ..., source = ... })` | `check_game` and `runConfig.serverCheck`. |
@@ -29,6 +29,15 @@ The first call of a phase starts it. Every call waits up to `wait` seconds and a
 | 7 | | stop the play test | |
 
 A result is `{ phase, side, checks, passes, fails, failures, error }`: `failures` holds the messages of the failed checks, `error` what broke outside a check. The task passed when no result has a failed check or an error; a run in which no check ran at all proves nothing.
+
+## The agent's turn
+
+The answer of `setup` has what an agent needs: `prompt`, the task's request as one text, and `clients`, how many client checks the task has (over 1: open the place in a Studio with a window before the agent starts). Then:
+
+- Take the runner out of sight while the agent works, or it learns that it is tested: `_G.loadedCode = game.LoadedCode; game.LoadedCode.Parent = nil`. The runner keeps its state. Put it back with `_G.loadedCode.Parent = game` before `check`.
+- Give the agent the place through Studio's MCP server and nothing else of this repository: no checkout, no web.
+- A task that says "this" means the selection `setup()` made (`Selection:Get()` in Edit). Two tasks hold their request as the JSON text of a message.
+- Stop the play test the agent may have left running, then go on with step 3 in the same Studio session.
 
 ## A play test with several players
 

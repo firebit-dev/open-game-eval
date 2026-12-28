@@ -6,8 +6,8 @@ OpenGameEval is an evaluation framework for testing LLMs on Roblox game developm
 
 firebit's fork of [Roblox/open-game-eval](https://github.com/Roblox/open-game-eval), kept as our own: upstream is no longer maintained.
 
-- **Our own runner** in place of the Eval Runner plugin: [runner/](./runner/README.md) runs a task in Roblox Studio with no click and no plugin to install, in a Studio with or without a window. A driver calls it phase by phase through Studio's MCP server. The task file never sits in the place, so the agent under test can't read the checks or the reference solution.
-- **Task fixes**, where a task could not pass its own reference solution in Studio: `105_lasertag_friendly_fire` (a workaround for the hosted runner that rewrote scripts from inside the running game) and `011_change_height_to_1_bug_1` (its reference left the broken script in place).
+- **Our own runner** in place of the Eval Runner plugin: [runner/](./runner/README.md) runs a task in Roblox Studio with no click and no plugin to install, in a Studio with or without a window. A driver calls it phase by phase through Studio's MCP server, with any agent at work between setup and the checks. The task file never sits in the place, so the agent under test can't read the checks or the reference solution.
+- **Task fixes**: 18 task files could not pass their own reference solution in a real play test. All 70 tasks that ship a reference now do; [runner/README.md](./runner/README.md) lists the kinds of failures.
 
 The places and the leaderboard are upstream's, unchanged. The sections below describe Roblox's hosted runner as upstream wrote them.
 

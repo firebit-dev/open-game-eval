@@ -19,7 +19,8 @@ to wait seconds and answers the phase's result as JSON, or "running" while it is
 	                                                        here through StudioTestService (needs a
 	                                                        Studio window): every side's checks
 
-Every result holds { phase, side, checks, passes, fails, failures, error }. check adds server
+Every result holds { phase, side, checks, passes, fails, failures, error }. setup adds prompt (what
+the task asks an agent for) and clients (how many client checks). check adds server
 (the task has checks for a play test's server) and clients (how many client checks). scripted
 answers { phase, side, parts }, one result a side. The task passed when no part has a failed
 check or an error. README.md has the order of the calls.
@@ -64,6 +65,20 @@ local function loadTask(options: any): any
 	local eval = require(module) :: any
 	assert(type(eval) == "table", "the task file did not return a table")
 	return eval
+end
+
+-- What the task asks for, as one text: upstream nests a message in turns, or gives a bare string
+local function promptText(node: any): string
+	if type(node) ~= "table" then
+		return tostring(node or "")
+	elseif node.content then
+		return promptText(node.content)
+	end
+	local texts = {}
+	for _, child in node do
+		table.insert(texts, promptText(child))
+	end
+	return table.concat(texts, "\n\n")
 end
 
 local function clientCount(eval: any): number
@@ -187,7 +202,15 @@ function PHASES.setup(options: any): any
 			table.insert(errors, "setup: " .. tostring(err))
 		end
 	end
-	return { checks = 0, passes = 0, fails = 0, failures = {}, error = table.concat(errors, "\n") }
+	return {
+		checks = 0,
+		passes = 0,
+		fails = 0,
+		failures = {},
+		error = table.concat(errors, "\n"),
+		prompt = promptText(eval.prompt),
+		clients = clientCount(eval),
+	}
 end
 
 function PHASES.check(options: any): any
