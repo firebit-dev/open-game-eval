@@ -47,6 +47,18 @@ The runner starts the test through `StudioTestService`, the play test's own scri
 
 What it does put there: `game.LoadedCode`, and before a play test `StarterPlayer.LoadCharacterAppearance = false` (the plain default character on every machine, not the avatar of whoever is signed in; a task that checks the avatar sets `load_character_appearance = true`) and `StarterPlayer.EnableMouseLockOption = false` (Shift Lock swallows LeftShift on a machine whose Roblox settings turn it on, so a check that presses it passed on one machine and failed on the next), and the tag `OpenGameEvalAdded` on every instance the place gained since the task was loaded. A task that compares the place with a snapshot takes the snapshot when it is loaded, and the play test loads it again, after the edits: there `utils_he.table_difference` reads the tag.
 
+## When a reference fails its own checks
+
+The tasks were written for a hosted runner that ran the play checks in the place's own DataModel, with no real client. Run every task's reference before scoring anything on it; so far the failures were of these kinds:
+
+- The reference adds its fix beside the broken thing instead of replacing it, and the two fight (two scripts on one remote, two wells at random spots). The reference has to remove or disable the broken one.
+- A check waits a fixed second or less for something the client reports: a touch, a fall, a teleport. Poll for several seconds instead.
+- A script in the task runs for some seconds from server start. A play test takes longer than that to reach the checks.
+- A reference leaves a helper in the Workspace (a template to clone) that the check then counts as the real thing.
+- `Players.LocalPlayer` in a server check, or a snapshot of the place taken when the task is loaded (see Notes).
+
+A failure message that says what it measured (distances, positions) finds the cause in one run.
+
 ## Notes
 
 - One task a Studio session: the runner keeps a phase's result, and `setup()` changes the place.
