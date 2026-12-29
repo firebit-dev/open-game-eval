@@ -258,15 +258,18 @@ eval.runConfig.serverCheck = function()
 		end
 	end
 
-	-- Move shooter to dead-center of spawn location, to ensure there is room in front of them
-	shooterCharacter:PivotTo(location)
-
-	-- Move target to exactly 2 studs in front of shooter on all axes
-	targetCharacter:PivotTo(location * CFrame.new(0, 0, -2))
+	-- Shooter at the dead center of the spawn location, to ensure there is room in front of them, and target 4 studs
+	-- in front. Anchored, and placed again before every shot: standing any closer, or left to physics, the two push
+	-- each other out of the line of fire between shots
+	local function takePositions()
+		shooterCharacter.HumanoidRootPart.Anchored = true
+		targetCharacter.HumanoidRootPart.Anchored = true
+		shooterCharacter:PivotTo(location)
+		targetCharacter:PivotTo(location * CFrame.new(0, 0, -4))
+	end
 
 	local weaponCount = 0
 	local damageCount = 0
-	local warmedUp = false
 	local backpack = shooter:WaitForChild("Backpack", 10)
 
 	-- Test every blaster in the backpack, increasing damageCount for those that deal damage to the target
@@ -276,18 +279,16 @@ eval.runConfig.serverCheck = function()
 			weaponCount += 1
 			local humanoid = valid(target, "Humanoid")
 			local initialHealth = humanoid.Health
-			if not warmedUp then
-				-- The first shot after spawning is fired before the blaster's client side is ready and
-				-- hits nothing, whatever the weapon: one unscored shot first
-				warmedUp = true
+			-- A shot fired before the blaster's client side is ready, or on a slow client, hits nothing
+			-- whatever the weapon, so a weapon gets several. Without friendly fire none of them does damage.
+			for _ = 1, 5 do
+				takePositions()
 				testRemote:FireClient(shooter, tool)
 				task.wait(3)
-				humanoid.Health = initialHealth
-			end
-			testRemote:FireClient(shooter, tool)
-			task.wait(3)
-			if humanoid.Health < initialHealth then
-				damageCount += 1
+				if humanoid.Health < initialHealth then
+					damageCount += 1
+					break
+				end
 			end
 			humanoid.Health = initialHealth
 		end
