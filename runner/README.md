@@ -72,6 +72,8 @@ A failure message that says what it measured (distances, positions) finds the ca
 
 - One task a Studio session: the runner keeps a phase's result, and `setup()` changes the place.
 - A check that times the game starts only after the players have a character and 30 frames in a row took under 0.1 s. The first frames of a play test stall.
+- A check that times physics adds up `RunService.PreSimulation`'s delta time on the server, after `SetNetworkOwner(nil)` on the part it times. On a loaded machine physics falls behind the clock: a swing of 1.6 s took 3.7 s by `os.clock()` and still 1.6 s in simulated time.
+- A `ClickDetector` can be clicked with no window: a virtual mouse of `UserInputService:CreateVirtualInput()` moved onto the part first (`SendMousePosition`), then the button half a second later. A click without the move before it can be lost.
 - A play check's third argument is a storage whose `isStudio` is true: a real play test, where the game's scripts already hold the player's first character.
 - A play test's server has no `Players.LocalPlayer`. A server check takes `Players:GetPlayers()[1]`.
 - `run` is the whole interface. `scriptedServer` and `scriptedClient` are what the scripts of a `scripted` play test call.
