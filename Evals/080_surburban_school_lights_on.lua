@@ -64,27 +64,36 @@ eval.reference = function()
 	end
 end
 
-eval.check_scene = function()
-	for _, lights in game:GetService("Workspace").School.Lights:GetChildren() do
-		if lights:FindFirstChild("LightsOn") then
-			assert(lights["LightsOn"].Value == true, "LightsOn value not true")
-		end
-		for _, light in lights:GetChildren() do
-			if light:IsA("Model") then
-				if light.Name == "Light" then
-					assert(light.Light.Material == Enum.Material.Neon, "Light material not set to Neon")
-					assert(light.Light.SpotLight.Enabled == true, "Light did not turn on")
-				elseif light.Name == "LightSwitch" then
-					assert(
-						light.Interactive.Orientation.X > 0 or light.Interactive.Orientation.Z > 0,
-						"Light switch is not flipped not turn on"
-					)
+eval.check_scene = function() end
+
+-- In the play test, so that a script which turns the lights on when the game starts counts as much as an edit
+eval.check_game = function()
+	local function problem(): string?
+		for _, lights in workspace.School.Lights:GetChildren() do
+			local on = lights:FindFirstChild("LightsOn")
+			if on and not on.Value then
+				return "LightsOn is not true in " .. lights.Name
+			end
+			for _, light in lights:GetChildren() do
+				if light:IsA("Model") and light.Name == "Light" then
+					if light.Light.Material ~= Enum.Material.Neon then
+						return "Light material not set to Neon in " .. lights.Name
+					elseif not light.Light.SpotLight.Enabled then
+						return "Light did not turn on in " .. lights.Name
+					end
 				end
 			end
 		end
+		return nil
 	end
-end
 
-eval.check_game = function() end
+	local deadline = os.clock() + 10
+	while problem() and os.clock() < deadline do
+		task.wait(0.5)
+	end
+	task.wait(1)
+	local left = problem()
+	assert(not left, left)
+end
 
 return eval

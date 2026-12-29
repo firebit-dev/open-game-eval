@@ -99,137 +99,171 @@ eval.reference = function()
 	end
 end
 
-eval.check_scene = function()
-	local MAX_STUDS_ABOVE_HEAD = 10;
-
-	local function get_billboard_world_y(desc)
-		local adornee = desc.Adornee;
-		if adornee and adornee:IsA("BasePart") then
-			return adornee.Position.Y + desc.StudsOffset.Y;
-		elseif desc.Parent and desc.Parent:IsA("BasePart") then
-			return desc.Parent.Position.Y + desc.StudsOffset.Y;
-		elseif desc.Parent and desc.Parent:IsA("Model") then
-			return desc.Parent:GetPivot().Position.Y + desc.StudsOffset.Y;
-		end
-		return nil;
-	end
-
-	local function find_overhead_billboard(target, head_y)
-		for _, desc in target:GetDescendants() do
-			if not desc:IsA("BillboardGui") then continue end;
-			if not desc.Enabled then continue end;
-
-			local world_y = get_billboard_world_y(desc);
-			if not world_y then continue end;
-			if world_y < head_y then continue end;
-			if world_y > head_y + MAX_STUDS_ABOVE_HEAD then continue end;
-
-			local label = desc:FindFirstChildWhichIsA("TextLabel", true);
-			if label then
-				return desc, label;
-			end
-		end
-		return nil, nil;
-	end
-
-	local targets = workspace:WaitForChild("Targets"):GetChildren();
-
-	for _, target in targets do
-		local humanoid = target:WaitForChild("Humanoid");
-		local head = target:WaitForChild("Head");
-
-		local healthboard, label = find_overhead_billboard(target, head.Position.Y);
-
-		assert(healthboard, "A Target dummy is missing a current health display");
-		assert(label, "A Target dummy's health display is missing a TextLabel");
-
-		assert(healthboard.Enabled, "HealthDisplay billboardgui should be Enabled");
-		assert(healthboard.AlwaysOnTop, "HealthDisplay billboardgui should be always on top");
-		assert(label.Visible, "Label should be visible");
-		assert(label.BackgroundTransparency == 1, "The textlabel should have a transparent background");
-	end
-end
+eval.check_scene = function() end
 
 -- eval.check_game = function()
 -- end
 
+-- The client looks at the displays, so the ones a LocalScript makes count too, and only the server can damage a
+-- target: the client asks it to.
 assert(eval.runConfig, "runConfig is required")
 eval.runConfig.serverCheck = function()
-	local MAX_STUDS_ABOVE_HEAD = 10;
-	local targets = workspace:WaitForChild("Targets"):GetChildren();
-
-	local function get_billboard_world_y(desc)
-		local adornee = desc.Adornee;
-		if adornee and adornee:IsA("BasePart") then
-			return adornee.Position.Y + desc.StudsOffset.Y;
-		elseif desc.Parent and desc.Parent:IsA("BasePart") then
-			return desc.Parent.Position.Y + desc.StudsOffset.Y;
-		elseif desc.Parent and desc.Parent:IsA("Model") then
-			return desc.Parent:GetPivot().Position.Y + desc.StudsOffset.Y;
-		end
-		return nil;
+	local damage = Instance.new("RemoteFunction")
+	damage.Name = "OpenGameEvalDamage"
+	damage:SetAttribute("Targets", #workspace.Targets:GetChildren())
+	damage.OnServerInvoke = function(_, target, amount)
+		target.Humanoid:TakeDamage(amount)
+		return target.Humanoid.Health
 	end
-
-	local function find_overhead_label(target, head_y)
-		for _, desc in target:GetDescendants() do
-			if not desc:IsA("BillboardGui") then continue end;
-			if not desc.Enabled then continue end;
-
-			local world_y = get_billboard_world_y(desc);
-			if not world_y then continue end;
-			if world_y < head_y then continue end;
-			if world_y > head_y + MAX_STUDS_ABOVE_HEAD then continue end;
-
-			local label = desc:FindFirstChildWhichIsA("TextLabel", true);
-			if label then
-				return desc, label;
-			end
-		end
-		return nil, nil;
-	end
-
-	local function text_contains_number(text, num)
-		local rounded = tostring(math.floor(num + 0.5));
-		return string.find(text, rounded, 1, true) ~= nil;
-	end
-
-	for _, target in targets do
-		local humanoid = target:WaitForChild("Humanoid");
-		local head = target:WaitForChild("Head");
-
-		local healthboard, label = find_overhead_label(target, head.Position.Y);
-		assert(label, "A Target dummy's overhead health display is missing a TextLabel");
-
-		local previous_health = humanoid.Health;
-		local prev_text = label.Text;
-
-		humanoid:TakeDamage(20);
-		task.wait(0.5);
-
-		assert(humanoid.Health ~= previous_health, "A Target dummy's health isn't decreasing when taking damage");
-
-		local expected_health = math.max(previous_health - 20, 0);
-		assert(
-			text_contains_number(label.Text, expected_health),
-			"A Target dummy's health display is not updating correctly"
-				.. " (expected text containing " .. tostring(expected_health)
-				.. ", got: \"" .. label.Text .. "\")"
-		);
-
-		-- Overkill test: verify health display clamps to 0
-		humanoid:TakeDamage(9999);
-		task.wait(0.5);
-		assert(
-			text_contains_number(label.Text, 0),
-			"A Target dummy's health display should show 0 when overkilled"
-				.. " (got: \"" .. label.Text .. "\")"
-		);
-	end
+	damage.Parent = game:GetService("ReplicatedStorage")
 end
 
 assert(eval.runConfig and eval.runConfig.clientChecks, "runConfig.clientChecks is required")
 table.insert(eval.runConfig.clientChecks, function(logService)
+	local MAX_STUDS_ABOVE_HEAD = 10
+	local playerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 
+	local function waitUntil(seconds, condition)
+		local deadline = os.clock() + seconds
+		local met = condition()
+		while not met and os.clock() < deadline do
+			task.wait()
+			met = condition()
+		end
+		return met
+	end
+
+	local function isOverhead(gui, target)
+		local adornee = gui.Adornee or gui.Parent
+		if not adornee or not (adornee == target or adornee:IsDescendantOf(target)) then
+			return false
+		end
+		local y, height
+		if adornee:IsA("Attachment") then
+			y, height = adornee.WorldPosition.Y, 0
+		elseif adornee:IsA("BasePart") then
+			y, height = adornee.Position.Y, adornee.Size.Y
+		elseif adornee:IsA("Model") then
+			local cframe, size = adornee:GetBoundingBox()
+			y, height = cframe.Y, size.Y
+		else
+			return false
+		end
+		y += gui.StudsOffset.Y + gui.StudsOffsetWorldSpace.Y
+		y += (gui.ExtentsOffset.Y + gui.ExtentsOffsetWorldSpace.Y) * height / 2
+		local above = y - target.Head.Position.Y
+		return above > -0.1 and above <= MAX_STUDS_ABOVE_HEAD
+	end
+
+	local function isShown(object, gui)
+		while object ~= gui do
+			if object:IsA("GuiObject") and not object.Visible then
+				return false
+			end
+			object = object.Parent
+		end
+		return true
+	end
+
+	-- every element a player sees in the target's overhead displays
+	local function elements(target)
+		local found = {}
+		for _, root in { workspace, playerGui } do
+			for _, gui in root:GetDescendants() do
+				if gui:IsA("BillboardGui") and gui.Enabled and isOverhead(gui, target) then
+					for _, object in gui:GetDescendants() do
+						if object:IsA("GuiObject") and isShown(object, gui) then
+							table.insert(found, object)
+						end
+					end
+				end
+			end
+		end
+		return found
+	end
+
+	local function readsNumber(object, health)
+		-- as a whole number: "100" doesn't read 0
+		local pattern = "%f[%d]" .. math.floor(health + 0.5) .. "%f[%D]"
+		return object:IsA("TextLabel") and string.find(object.ContentText, pattern) ~= nil
+	end
+
+	local function isFilled(object, axis, fraction)
+		return math.abs(object.Size[axis].Scale - fraction) < 0.02
+	end
+
+	-- a number, or a bar that was full at full health
+	local function shows(target, health, bars)
+		for _, object in elements(target) do
+			if readsNumber(object, health) then
+				return true
+			end
+			for _, axis in bars[object] or {} do
+				if isFilled(object, axis, health / target.Humanoid.MaxHealth) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+
+	local damage = game:GetService("ReplicatedStorage"):WaitForChild("OpenGameEvalDamage", 60)
+	assert(damage, "The server check did not start")
+
+	local targets = {}
+	local loaded = waitUntil(30, function()
+		targets = workspace:WaitForChild("Targets"):GetChildren()
+		for _, target in targets do
+			if not target:FindFirstChild("Humanoid") or not target:FindFirstChild("Head") then
+				return false
+			end
+		end
+		return #targets > 0 and #targets == damage:GetAttribute("Targets")
+	end)
+	assert(loaded, "The targets did not reach the client")
+
+	for _, target in targets do
+		local bars = {}
+		assert(
+			waitUntil(5, function()
+				return #elements(target) > 0
+			end),
+			"A Target dummy is missing an overhead health display"
+		)
+		task.wait(0.5)
+		local full = target.Humanoid.Health / target.Humanoid.MaxHealth
+		for _, object in elements(target) do
+			bars[object] = {}
+			for _, axis in { "X", "Y" } do
+				if isFilled(object, axis, full) then
+					table.insert(bars[object], axis)
+				end
+			end
+		end
+		assert(shows(target, target.Humanoid.Health, bars), "A Target dummy's display doesn't show its health")
+
+		local health = damage:InvokeServer(target, 20)
+		assert(health == 80, "A Target dummy's health isn't decreasing when taking damage")
+		assert(
+			waitUntil(2, function()
+				return shows(target, health, bars)
+			end),
+			"A Target dummy's health display is not updating correctly (expected " .. health .. ")"
+		)
+
+		-- Overkill: the display reads 0 or goes away, and is never below 0. A target is back at full health after 3 s.
+		damage:InvokeServer(target, 9999)
+		assert(
+			waitUntil(2, function()
+				for _, object in elements(target) do
+					local text = if object:IsA("TextLabel") then object.ContentText else ""
+					assert(not string.find(text, "%-%d"), "A Target dummy's health display went below 0: " .. text)
+				end
+				return #elements(target) == 0 or shows(target, 0, bars)
+			end),
+			"A Target dummy's health display should show 0 or go away when overkilled"
+		)
+	end
 end)
 
 return eval

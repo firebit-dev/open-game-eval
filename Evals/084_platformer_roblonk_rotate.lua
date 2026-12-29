@@ -31,7 +31,12 @@ local SelectionContextJson = "[]"
 local TableSelectionContext = HttpService:JSONDecode(SelectionContextJson)
 
 local workspace = game:GetService("Workspace")
-local startPosition = nil
+local startCFrame = nil
+
+-- The mesh a player sees, which has to turn whichever part or model was rotated
+local function findRoblonk()
+	return workspace.LevelArt.SkyMeshes.RoBlonk.Roblonx
+end
 
 eval.setup = function()
 	local selectionService = game:GetService("Selection")
@@ -46,8 +51,7 @@ eval.setup = function()
 	end
 	selectionService:Set(selectedInstances)
 
-	local roblonk = workspace.LevelArt.SkyMeshes.RoBlonk
-	startPosition = roblonk:GetPivot()
+	startCFrame = findRoblonk().CFrame
 end
 
 eval.reference = function()
@@ -55,21 +59,11 @@ eval.reference = function()
 	roblonk:PivotTo(roblonk:GetPivot() * CFrame.Angles(0, math.rad(90), 0))
 end
 
+-- By 90 degrees about any axis and either way: the request names neither
 eval.check_scene = function()
-	local workspace = game:GetService("Workspace")
-	local roblonk = workspace.LevelArt.SkyMeshes.RoBlonk
-	local newPivot = roblonk:GetPivot()
-	local transformation = startPosition:ToObjectSpace(newPivot)
-	local _, rotY, _ = transformation:ToEulerAnglesYXZ()
-	local degreesY = math.deg(rotY)
-
-	print(degreesY)
-	print(math.abs(degreesY - 90.0))
-
-	local epsilon = 0.0001
-	local isRotationCorrect = math.abs(degreesY - 90.0) < epsilon
-	assert(roblonk:GetPivot() ~= startPosition, "Roblonk was not rotated")
-	assert(isRotationCorrect, "Not rotated 90")
+	local _, angle = startCFrame:ToObjectSpace(findRoblonk().CFrame):ToAxisAngle()
+	local degrees = math.deg(math.abs(angle))
+	assert(math.abs(degrees - 90) < 0.5, string.format("Roblonk was rotated by %.1f degrees, not 90", degrees))
 end
 
 eval.check_game = function() end

@@ -65,16 +65,31 @@ eval.reference = function()
 	platformTemplate:SetAttribute("speed", speed + 5)
 end
 
-eval.check_scene = function()
-	for _, platform in game:GetService("Workspace"):GetDescendants() do
+eval.check_scene = function() end
+
+-- In the play test, where the speed the platforms move at is known however it was set
+eval.check_game = function()
+	local platforms = {}
+	for _, platform in workspace:GetDescendants() do
 		if platform:IsA("Model") and platform.Name == "MovingPlatform" then
-			assert(platform:GetAttribute("speed") == 15, "MovingPlatform speed did not increase by 5")
+			table.insert(platforms, platform)
 		end
 	end
-	local platformTemplate = game:GetService("ServerStorage")["Template Library"]["Gameplay Objects"].MovingPlatform
-	assert(platformTemplate:GetAttribute("speed") == 15, "MovingPlatform speed did not increase by 5")
-end
+	assert(#platforms >= 3, "A MovingPlatform is missing")
 
-eval.check_game = function() end
+	for _, platform in platforms do
+		local mover = platform:FindFirstChildWhichIsA("AlignPosition", true)
+		local deadline = os.clock() + 10
+		while not mover and os.clock() < deadline do
+			task.wait(0.5)
+			mover = platform:FindFirstChildWhichIsA("AlignPosition", true)
+		end
+		assert(mover, "A MovingPlatform does not move")
+		assert(
+			math.abs(mover.MaxVelocity - 15) < 0.01,
+			"MovingPlatform speed did not increase by 5 (from 10 to " .. mover.MaxVelocity .. ")"
+		)
+	end
+end
 
 return eval

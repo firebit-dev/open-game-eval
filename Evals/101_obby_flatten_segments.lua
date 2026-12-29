@@ -65,39 +65,51 @@ eval.reference = function()
 end
 
 eval.check_scene = function()
-	local baseYPositions = {}
-	local offset1StudPositions = {}
-
+	local segments, onTop = {}, {}
 	for _, obj in workspace:GetDescendants() do
-		if
-			obj:IsA("BasePart")
-			and obj.Name ~= "TrapPart"
-			and not obj:IsA("SpawnLocation")
-			and not obj:IsA("Terrain")
-		then
-			print(obj.Name, obj.Position.Y)
-			table.insert(baseYPositions, obj.Position.Y)
-		elseif
-			obj:IsA("BasePart") and obj.Name == "TrapPart" or obj:IsA("SpawnLocation") and not obj:IsA("Terrain")
-		then
-			table.insert(offset1StudPositions, obj.Position.Y)
+		if obj:IsA("BasePart") and not obj:IsA("Terrain") then
+			table.insert(if obj.Name == "TrapPart" or obj:IsA("SpawnLocation") then onTop else segments, obj)
 		end
 	end
+	assert(#segments > 0, "No segments were found")
 
-	--check if all the values in baseYpositions are the same
-	assert(baseYPositions[1], "No Y position were found for the segments")
-	local baseY = baseYPositions[1]
-	for _, y in baseYPositions do
-		if y ~= baseY then
-			print(baseY)
-			assert(false, "Not all segments are on the same axis")
+	local function top(part)
+		local size, cframe = part.Size / 2, part.CFrame
+		return part.Position.Y
+			+ math.abs(cframe.RightVector.Y) * size.X
+			+ math.abs(cframe.UpVector.Y) * size.Y
+			+ math.abs(cframe.LookVector.Y) * size.Z
+	end
+	local function center(part)
+		return part.Position.Y
+	end
+	local function range(height)
+		local low, high = math.huge, -math.huge
+		for _, part in segments do
+			low, high = math.min(low, height(part)), math.max(high, height(part))
 		end
+		return low, high
 	end
 
-	for _, offset in offset1StudPositions do
-		if offset ~= baseY + 1 then
-			assert(false, "offset parts are not offset or are offset incorrectly")
-		end
+	-- The segments are not all equally thick, so level can mean their tops or their centers
+	local lowTop, highTop = range(top)
+	local lowCenter, highCenter = range(center)
+	assert(
+		highTop - lowTop < 0.05 or highCenter - lowCenter < 0.05,
+		string.format("Not all segments are level (tops from %.2f to %.2f)", lowTop, highTop)
+	)
+
+	-- Trap parts and the spawn lie on a segment, or are level with the segments themselves
+	local TOLERANCE = 0.1
+	for _, part in onTop do
+		local bottom = 2 * center(part) - top(part)
+		local resting = bottom > lowTop - TOLERANCE and bottom < highTop + TOLERANCE
+		local level = (top(part) > lowTop - TOLERANCE and top(part) < highTop + TOLERANCE)
+			or (center(part) > lowCenter - TOLERANCE and center(part) < highCenter + TOLERANCE)
+		assert(
+			resting or level,
+			string.format("%s is neither level with the segments nor on top of one (%.2f)", part.Name, center(part))
+		)
 	end
 end
 

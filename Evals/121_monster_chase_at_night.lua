@@ -36,7 +36,6 @@ local eval: BaseEval = {
 
 local SelectionContextJson = "[]"
 local TableSelectionContext = HttpService:JSONDecode(SelectionContextJson)
-local OldState = game:GetService("Workspace"):GetDescendants()
 
 eval.setup = function()
 	local selectionService = game:GetService("Selection")
@@ -160,70 +159,141 @@ end)
 ]]
 end
 
-eval.check_scene = function()
-end
+eval.check_scene = function() end
 
 -- eval.check_game = function()
 -- end
 
 assert(eval.runConfig, "runConfig is required")
 eval.runConfig.serverCheck = function()
-	task.wait(3)
-	
-	local function findAllByNamePatterns(instances, patterns)
-		local result = {}
-		if type(patterns) ~= "table" then
-			patterns = {patterns}
+	local Lighting = game:GetService("Lighting")
+	local Players = game:GetService("Players")
+	local REACHED = 16 -- studs: a monster this close has caught the player, or queues behind one that has
+
+	local function isNight()
+		return Lighting.ClockTime < 6 or Lighting.ClockTime >= 18
+	end
+
+	local function isMonster(model)
+		if not model:IsA("Model") or model == workspace or Players:GetPlayerFromCharacter(model) then
+			return false
+		elseif model:FindFirstChildWhichIsA("Humanoid") then
+			return true
 		end
-		for _, instance in instances do
-			local name = instance.Name:lower()
-			for _, pattern in patterns do
-				if name:find(pattern:lower(), 1, true) then
-					table.insert(result, instance)
-					break
+		local name = string.lower(model.Name .. " " .. model.Parent.Name)
+		return (string.find(name, "scary") or string.find(name, "monster")) and model:FindFirstChildWhichIsA("BasePart", true)
+	end
+
+	local function findMonsters(known)
+		local found = {}
+		local function visit(parent)
+			for _, child in parent:GetChildren() do
+				if isMonster(child) then
+					if not known[child] then
+						table.insert(found, child)
+					end
+				else
+					visit(child)
 				end
 			end
 		end
-		return result
+		visit(workspace)
+		return found
 	end
 
-	local Workspace = game:GetService("Workspace")
+	local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
 
-	game.Lighting:SetMinutesAfterMidnight(0)
-	task.wait(1)
-
-	assert(utils_he, "Unable to find utils_he.")
-	local newObjects = utils_he.table_difference(OldState, Workspace:GetDescendants())
-
-	local monsters = findAllByNamePatterns(newObjects, { "scary", "monster" })
-	assert(#monsters > 0, 'Should spawn monsters at night time')
-	
-	local players = game:GetService("Players")
-	local player = #players:GetPlayers() > 0 and players:GetPlayers()[1] or players.PlayerAdded:Wait()
-	local character = player.Character or player.CharacterAdded:Wait()
-	local humanoid = character:WaitForChild("Humanoid", 5)
-
-	-- Give monsters time to start pathfinding and begin moving
-	task.wait(5)
-
-	for _, monster in monsters do
-		-- closer over the whole window, not at every sample: a path bends and is computed again on the
-		-- way. A monster that has reached the player can't get closer.
-		local prevDistance = (monster.HumanoidRootPart.Position - humanoid.RootPart.Position).Magnitude
-		task.wait(2.5)
-		local newDistance = (monster.HumanoidRootPart.Position - humanoid.RootPart.Position).Magnitude
-		assert(
-			newDistance < prevDistance or newDistance < 8,
-			string.format("Expected the monster to move closer to the player (%.1f studs away, then %.1f, at %s)", prevDistance, newDistance, tostring(monster.HumanoidRootPart.Position))
-		)
+	-- the monsters may attack: a player who dies is gone from where the monsters run to
+	local function protectedRoot()
+		local character = player.Character or player.CharacterAdded:Wait()
+		local humanoid = character:WaitForChild("Humanoid", 5)
+		if humanoid.MaxHealth < 1e8 then
+			humanoid.MaxHealth = 1e9
+			humanoid.Health = 1e9
+		end
+		return character:WaitForChild("HumanoidRootPart", 5)
 	end
 
-	print("Success.")
+	-- what stands in the Workspace by day did not spawn at night
+	task.wait(3)
+	local known = {}
+	if not isNight() then
+		for _, monster in findMonsters({}) do
+			known[monster] = true
+		end
+	end
+
+	protectedRoot()
+	Lighting:SetMinutesAfterMidnight(0)
+	local start, setAt = os.clock(), os.clock()
+	local function waitAtNight(seconds)
+		local deadline = os.clock() + seconds
+		while os.clock() < deadline do
+			task.wait(0.25)
+			-- a game with its own day and night cycle may have moved on
+			if not isNight() and os.clock() - setAt > 5 then
+				Lighting:SetMinutesAfterMidnight(0)
+				setAt = os.clock()
+			end
+		end
+	end
+	while #findMonsters(known) == 0 and os.clock() - start < 60 do
+		waitAtNight(0.5)
+	end
+	assert(#findMonsters(known) > 0, "Should spawn monsters at night time")
+
+	-- All monsters over one window, tried a few times: a monster may still be spawning, or the player may have
+	-- been caught and respawned elsewhere
+	local report = ""
+	for _ = 1, 4 do
+		waitAtNight(5)
+		local root = protectedRoot()
+		local before = {}
+		for _, monster in findMonsters(known) do
+			before[monster] = (monster:GetPivot().Position - root.Position).Magnitude
+		end
+		local closest = math.huge
+		for _ = 1, 12 do
+			waitAtNight(0.25)
+			for monster in before do
+				if root:IsDescendantOf(workspace) and monster:IsDescendantOf(workspace) then
+					closest = math.min(closest, (monster:GetPivot().Position - root.Position).Magnitude)
+				end
+			end
+		end
+		if root:IsDescendantOf(workspace) then
+			local chasing, total, distances = 0, 0, {}
+			for monster, distance in before do
+				if monster:IsDescendantOf(workspace) then
+					local now = (monster:GetPivot().Position - root.Position).Magnitude
+					total += 1
+					table.insert(distances, string.format("%.0f to %.0f", distance, now))
+					if now < distance - 1 or now < REACHED then
+						chasing += 1
+					end
+				end
+			end
+			if total > 0 and chasing >= total / 2 then
+				return
+			end
+			report = string.format(
+				"%d of %d came closer (studs away: %s)",
+				chasing,
+				total,
+				table.concat(distances, ", ")
+			)
+		elseif closest < REACHED then
+			return -- caught and killed
+		else
+			report = "the player died away from them"
+		end
+	end
+	assert(false, "Expected the monsters to chase the player: " .. report)
 end
 
 assert(eval.runConfig and eval.runConfig.clientChecks, "runConfig.clientChecks is required")
 table.insert(eval.runConfig.clientChecks, function(logService)
-	
+
 end)
 
 return eval
