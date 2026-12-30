@@ -8,7 +8,7 @@ firebit's fork of [Roblox/open-game-eval](https://github.com/Roblox/open-game-ev
 
 - **Our own runner** in place of the Eval Runner plugin: [runner/](./runner/README.md) runs a task in Roblox Studio with no click and no plugin to install, in a Studio with or without a window. A driver calls it phase by phase through Studio's MCP server, with any agent at work between setup and the checks. The task file never sits in the place, so the agent under test can't read the checks or the reference solution.
 - **Task fixes**: 18 task files could not pass their own reference solution in a real play test. All 70 tasks that ship a reference now do; [runner/README.md](./runner/README.md) lists the kinds of failures.
-- **Looser checks**: 7 tasks (080, 082, 084, 088, 096, 101, 121) accepted only one way of doing what they ask for, such as one property set to one value. They now check the result, in the play test where it shows there, and refuse a wrong or half-done one. Scores on these 7 don't compare with the leaderboard's.
+- **Looser checks**: 18 tasks (038, 080, 081, 082, 084, 086, 088, 090, 095, 096, 101, 103, 106, 107, 115, 117, 118, 121) accepted only one way of doing what they ask for, such as one property set to one value, or asked for something the request doesn't. They now check the result, in the play test where it shows there, and refuse a wrong or half-done one. Scores on these 18 don't compare with the leaderboard's.
 
 The places and the leaderboard are upstream's, unchanged. Roblox's hosted runner no longer answers, so its script (`invoke_eval.py`) and its setup, options and API sections are gone from this fork: a task runs through [runner/](./runner/README.md).
 

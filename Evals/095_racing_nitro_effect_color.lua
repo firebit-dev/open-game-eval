@@ -257,80 +257,138 @@ eval.runConfig.serverCheck = function()
 	-- Waiting for stabilization
 	task.wait(3)
 
-	local colorPart: BasePart? = nil
-	local pointLights = {}
-	local particleEmitters = {}
-
-	for _, descendant in car:GetDescendants() do
-		if descendant:IsA("PointLight") then
-			table.insert(pointLights, descendant)
-		elseif descendant:IsA("ParticleEmitter") then
-			table.insert(particleEmitters, descendant)
-		elseif not colorPart and descendant:IsA("BasePart") and descendant:HasTag("Recolor") then
-			colorPart = descendant
+	-- The effect is read on the client while the nitro runs: a solution may color it on either side, and
+	-- only at the moment the nitro starts
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = "EvalNitroColor"
+	local isReady = false
+	local answer: any = nil
+	remote.OnServerEvent:Connect(function(_, message, ok, reason)
+		if message == "READY" then
+			isReady = true
+		else
+			answer = { ok = ok, reason = reason }
 		end
+	end)
+	remote.Parent = ReplicatedStorage
+
+	local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+	local seat = car:FindFirstChild("DriverSeat")
+	seat:Sit(humanoid)
+
+	local deadline = os.clock() + 60
+	while not isReady do
+		assert(os.clock() < deadline, "The client never got into the car")
+		task.wait(0.1)
 	end
 
-	local totalInstances = #pointLights + #particleEmitters
+	-- No blue: the effect the place comes with is blue
+	for _, test in { { "green", Color3.new(0, 1, 0) }, { "red", Color3.new(1, 0, 0) }, { "yellow", Color3.new(1, 1, 0) } } do
+		recolorModel(car, test[2])
+		task.wait(2)
 
-	local function testNitroColor()
-		-- Server Sanity 3: 'Recolor' Tag Integrity
-		assert(colorPart and colorPart:IsDescendantOf(car), "Server Sanity 3: No car model BaseParts found matching the tag 'Recolor'")
-
-		local currentColor = colorPart.Color
-		local matchingInstances = 0
-
-		for _, light in pointLights do
-			if light.Color == currentColor then
-				matchingInstances += 1
-			end
+		answer = nil
+		remote:FireClient(player, test[1], test[2])
+		deadline = os.clock() + 30
+		while not answer do
+			assert(os.clock() < deadline, "The client did not answer for the " .. test[1] .. " car")
+			task.wait(0.1)
 		end
-
-		for _, emitter in particleEmitters do
-			for _, keypoint in emitter.Color.Keypoints do
-				if keypoint.Value == currentColor then
-					matchingInstances += 1
-					break
-				end
-			end
-		end
-
-		-- Server Sanity 4: Nitro FX Integrity
-		assert(totalInstances > 0, "Server Sanity 4: No nitro effect instances found")
-		-- Server Correctness 1: Single Nitro Color Match
-		assert(matchingInstances > 0, "Server Correctness 1: No colors found in any nitro effect instance that match the current car color")
-		-- Server Correctness 2: 50%+ Nitro Color Match
-		assert(matchingInstances / totalInstances >= 0.5, "Server Correctness 2: Less than 50% of nitro effect instances match the car color")
-	end
-
-	-- Check nitro color matches initial car color
-	testNitroColor()
-
-	local testColors = {
-		Color3.new(0, 1, 0),
-		Color3.new(0, 0, 1),
-		Color3.new(1, 0, 0),
-	}
-
-	for _, color in testColors do
-		recolorModel(car, color)
-		-- Waiting for stabilization
-		task.wait(3)
-
-		-- Sanity Check: Car color parts must continue to be updatable via recolorModel module or our manual alternative function to meet developer expectations, and to allow us to effectively test the solution
-		assert(colorPart.Color == color, "Car color parts did not update as expected upon use of recolorModel")
-
-		-- Check nitro color continues to match car color after car color modifications
-		testNitroColor()
+		assert(answer.ok, answer.reason)
 	end
 end
 
 ---------------------------------------------------------------------
--- CLIENT CHECKS – Empty, unneceessary for this prompt
+-- CLIENT CHECK – Runs the nitro and compares the effect's hue with the car's
 ---------------------------------------------------------------------
 assert(eval.runConfig and eval.runConfig.clientChecks, "runConfig.clientChecks is required")
 table.insert(eval.runConfig.clientChecks, function(logService)
+	local Players = game:GetService("Players")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+	local remote = ReplicatedStorage:WaitForChild("EvalNitroColor", 60)
+	assert(remote, "The server did not get the car ready")
+	local humanoid = Players.LocalPlayer.Character:WaitForChild("Humanoid", 10)
+
+	local deadline = os.clock() + 20
+	while not humanoid.SeatPart do
+		assert(os.clock() < deadline, "The player is not in the car")
+		task.wait(0.1)
+	end
+	local car = humanoid.SeatPart:FindFirstAncestor("Car")
+	local inputs = car:WaitForChild("Inputs", 10)
+	local engine = car:WaitForChild("Engine", 10)
+
+	-- Same hue, whatever the brightness: both colors scaled to a largest channel of 1
+	local function sameHue(a: Color3, b: Color3): boolean
+		local function scaled(color: Color3): Vector3
+			return Vector3.new(color.R, color.G, color.B) / math.max(color.R, color.G, color.B, 0.001)
+		end
+		local difference = scaled(a) - scaled(b)
+		return math.max(math.abs(difference.X), math.abs(difference.Y), math.abs(difference.Z)) <= 0.25
+	end
+
+	-- How many lights and particle emitters of the nitro effect show the color, and how many there are
+	local function countMatches(color: Color3): (number, number)
+		local matching, total = 0, 0
+		for _, effect in car:GetDescendants() do
+			local parent = effect.Parent
+			if not parent or not string.find(string.lower(parent.Name), "nitro") then
+				continue
+			end
+			if effect:IsA("Light") then
+				total += 1
+				if sameHue(effect.Color, color) then
+					matching += 1
+				end
+			elseif effect:IsA("ParticleEmitter") or effect:IsA("Beam") or effect:IsA("Trail") then
+				total += 1
+				for _, keypoint in effect.Color.Keypoints do
+					if sameHue(keypoint.Value, color) then
+						matching += 1
+						break
+					end
+				end
+			end
+		end
+		return matching, total
+	end
+
+	local hasFailed, isDone = false, false
+	remote.OnClientEvent:Connect(function(name: string, color: Color3)
+		local best, total, nitroRan = 0, 0, false
+		local stop = os.clock() + 8
+		while os.clock() < stop do
+			-- the car takes the input back when its nitro runs out
+			inputs:SetAttribute("nitroInput", true)
+			nitroRan = nitroRan or engine:GetAttribute("_nitroEnabled") == true
+			local matching
+			matching, total = countMatches(color)
+			best = math.max(best, matching)
+			if total > 0 and matching / total >= 0.5 then
+				break
+			end
+			task.wait(0.05)
+		end
+		inputs:SetAttribute("nitroInput", false)
+		task.wait(1)
+
+		local ok = total > 0 and best / total >= 0.5
+		remote:FireServer("ANSWER", ok, `{best} of {total} nitro effects show the color of the {name} car (nitro ran: {nitroRan}, level {engine:GetAttribute("_nitro")}, driving: {humanoid.SeatPart ~= nil})`)
+		isDone = isDone or not ok or name == "yellow"
+		hasFailed = not ok
+	end)
+
+	-- the car's own client scripts start once the seat is taken
+	task.wait(3)
+	remote:FireServer("READY")
+
+	deadline = os.clock() + 90
+	while not isDone and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	assert(isDone, "The colors were never all compared")
+	assert(not hasFailed, "The nitro effect does not take the color of the car")
 end)
 
 return eval

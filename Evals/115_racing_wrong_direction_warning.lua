@@ -672,6 +672,22 @@ eval.runConfig.serverCheck = function()
 	local function runTests()
 		local testNum = 2
 
+		-- Take the car through every checkpoint up to the one before `index`, the way a racer gets there: a car
+		-- put down further along the track has skipped checkpoints, and may be told to turn back for them
+		local function passCheckpointsBefore(index)
+			while player:GetAttribute("checkpoint") < index - 1 do
+				local passed = player:GetAttribute("checkpoint")
+				local checkpoint = checkpoints[passed + 1]
+				local direction = (checkpoint.CFrame.LookVector * HORIZONTAL).Unit
+				playerCar:PivotTo(CFrame.lookAt(checkpoint.Position, checkpoint.Position + direction))
+				local deadline = os.clock() + 5
+				while player:GetAttribute("checkpoint") == passed do
+					assert(os.clock() < deadline, "The car went through checkpoint " .. (passed + 1) .. " and it did not count")
+					task.wait(0.05)
+				end
+			end
+		end
+
 		-- Helper: drive along track using waypoints, check warning, assert, stop
 		local function driveAndCheck(cframe, checkpointIdx, reverse, expectVisible, testName, duration)
 			duration = duration or 3
@@ -742,6 +758,8 @@ eval.runConfig.serverCheck = function()
 			local cpCorrectCFrame = CFrame.lookAt(cpPosition, cpPosition + trackDir)
 			local cpWrongCFrame = cpCorrectCFrame * CFrame.Angles(0, math.pi, 0)
 
+			passCheckpointsBefore(idx)
+
 			-- Drive along track in correct direction
 			driveAndCheck(cpCorrectCFrame, idx, false, false, posLabel .. " checkpoint - correct direction", 8)
 			-- Drive along track in wrong direction (car faces backwards, moves backwards along track)
@@ -758,8 +776,8 @@ eval.runConfig.serverCheck = function()
 			})
 		end
 
-		-- Start at checkpoint 1, facing wrong direction
-		local startCheckpoint = checkpoints[1]
+		-- Start where the tests above ended, facing wrong direction
+		local startCheckpoint = checkpoints[testIndices[#testIndices]]
 		local startPos = startCheckpoint.Position + Vector3.new(0, 8, 0)
 		local startDir = -(startCheckpoint.CFrame.LookVector * HORIZONTAL).Unit
 		local startCFrame = CFrame.lookAt(startPos, startPos + startDir)

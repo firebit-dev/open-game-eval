@@ -284,32 +284,38 @@ table.insert(eval.runConfig.clientChecks, function()
 	-- Client Check 4: Humanoid seated
 	assert(humanoid.SeatPart, "Player not seated on client")
 
+	-- The car's own client scripts start once the seat is taken: let them connect their input first
+	task.wait(2)
+
+	-- Client Check 5: Jump verification, up to three presses of Space
 	local phase = 0
+	for _ = 1, 3 do
+		phase = 0
+		utils_runs.sendKeyEvent(true, Enum.KeyCode.Space)
+		task.wait(0.15)
+		utils_runs.sendKeyEvent(false, Enum.KeyCode.Space)
 
-	-- Simulate Space keypress to trigger jump
-	utils_runs.sendKeyEvent(true, Enum.KeyCode.Space)
-	task.wait(0.05)
-	utils_runs.sendKeyEvent(false, Enum.KeyCode.Space)
-
-	-- Monitor car's vertical velocity to confirm jump
-	local startTime = os.time()
-	while os.time() - startTime < 10 do 
-		task.wait(0.2)
-		local velocity = chassis.AssemblyLinearVelocity.Y
-		if (phase == 0) and (velocity > 10) then
-			phase = 1
-		elseif (phase == 1) and (velocity < 0) then
-			phase = 2
-		elseif (phase == 2) and (math.abs(velocity) < 0.1) then
-			phase = 3
-		elseif (phase == 3) and (math.abs(velocity) < 0.1) then
-			phase = 4
+		-- Up, then down, then at rest
+		local startTime = os.clock()
+		while phase < 3 and os.clock() - startTime < 10 do
+			task.wait(0.03)
+			local velocity = chassis.AssemblyLinearVelocity.Y
+			if phase == 0 and velocity > 10 then
+				phase = 1
+			elseif phase == 1 and velocity < 0 then
+				phase = 2
+			elseif phase == 2 and math.abs(velocity) < 0.1 then
+				phase = 3
+			elseif phase == 0 and os.clock() - startTime > 2 then
+				break
+			end
+		end
+		if phase > 0 then
 			break
 		end
 	end
 
-	-- Client Check 5: Jump verification
-	assert(phase == 4, "Car did not complete a jump, only reaching phase " .. tostring(phase) .. "/4")
+	assert(phase == 3, "Car did not complete a jump, only reaching phase " .. tostring(phase) .. "/3")
 
 	-- Client Check 6: Humanoid still seated after jump
 	assert(seat.Occupant == humanoid, "Humanoid is no longer occupying the DriverSeat after jump")

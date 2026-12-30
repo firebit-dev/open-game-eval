@@ -276,83 +276,6 @@ end
 end
 
 eval.check_scene = function()
-	local StarterGui = game:GetService("StarterGui")
-	local StarterPlayer = game:GetService("StarterPlayer")
-
-	-- Helper function to find a TextLabel containing specific text (case-insensitive partial match)
-	local function findTextLabelWithText(parent, searchText)
-		for _, descendant in parent:GetDescendants() do
-			if descendant:IsA("TextLabel") then
-				if string.find(string.lower(descendant.Text), string.lower(searchText)) then
-					return descendant
-				end
-			end
-		end
-		return nil
-	end
-
-	-- Helper function to find a TextButton with specific text (case-insensitive)
-	local function findButtonByText(parent, text)
-		for _, descendant in parent:GetDescendants() do
-			if descendant:IsA("TextButton") and string.lower(descendant.Text) == string.lower(text) then
-				return descendant
-			end
-		end
-		return nil
-	end
-
-	-- Helper function to find a ScreenGui that appears to be a main menu
-	local function findMainMenuScreenGui()
-		for _, gui in StarterGui:GetChildren() do
-			if gui:IsA("ScreenGui") then
-				local hasPlay = findButtonByText(gui, "Play") ~= nil
-				local hasFreeplay = findButtonByText(gui, "Freeplay") ~= nil
-				local hasExit = findButtonByText(gui, "Exit") ~= nil
-				if hasPlay and hasFreeplay and hasExit then
-					return gui
-				end
-			end
-		end
-		return nil
-	end
-
-	-- Test 1: A ScreenGui exists in StarterGui that functions as a main menu
-	local mainMenuGui = findMainMenuScreenGui()
-	assert(mainMenuGui, "No ScreenGui found in StarterGui containing Play, Freeplay, and Exit buttons")
-
-	-- Test 2: Logo exists with correct text containing "Friday Night Funkin'" and "Roblox"
-	local logoFNF = findTextLabelWithText(mainMenuGui, "Friday Night Funkin")
-	assert(logoFNF, "No TextLabel found containing 'Friday Night Funkin' text")
-	local logoRoblox = findTextLabelWithText(mainMenuGui, "Roblox")
-	assert(logoRoblox, "No TextLabel found containing 'Roblox' text")
-
-	-- Test 3: Play button exists and is a TextButton
-	local playButton = findButtonByText(mainMenuGui, "Play")
-	assert(playButton, "No TextButton with 'Play' text found in menu")
-	assert(playButton:IsA("TextButton"), "Play element is not a TextButton")
-
-	-- Test 4: Freeplay button exists and is a TextButton
-	local freeplayButton = findButtonByText(mainMenuGui, "Freeplay")
-	assert(freeplayButton, "No TextButton with 'Freeplay' text found in menu")
-	assert(freeplayButton:IsA("TextButton"), "Freeplay element is not a TextButton")
-
-	-- Test 5: Exit button exists and is a TextButton
-	local exitButton = findButtonByText(mainMenuGui, "Exit")
-	assert(exitButton, "No TextButton with 'Exit' text found in menu")
-	assert(exitButton:IsA("TextButton"), "Exit element is not a TextButton")
-
-	-- Test 6: There should be a LocalScript somewhere to handle menu interactions
-	local starterPlayerScripts = StarterPlayer:FindFirstChild("StarterPlayerScripts")
-	assert(starterPlayerScripts, "StarterPlayerScripts not found")
-
-	local foundLocalScript = false
-	for _, child in starterPlayerScripts:GetChildren() do
-		if child:IsA("LocalScript") then
-			foundLocalScript = true
-			break
-		end
-	end
-	assert(foundLocalScript, "No LocalScript found in StarterPlayerScripts to handle menu interactions")
 end
 
 -- deprecated not used anymore
@@ -374,11 +297,25 @@ table.insert(eval.runConfig.clientChecks, function(logService)
 	local player = Players.LocalPlayer
 	local playerGui = player:WaitForChild("PlayerGui", 10)
 
-	-- Helper function to find a TextButton with specific text 
+	-- The words of a text: no rich text tags, no symbols, lower case
+	local function wordsOf(text: string): string
+		local plain = string.gsub(string.lower(text), "<[^>]*>", " ")
+		plain = string.gsub(plain, "[^%a]+", " ")
+		return (string.gsub(string.gsub(plain, "^ ", ""), " $", ""))
+	end
+
+	-- A button's text is its own, or that of a label inside it
 	local function findButtonByText(parent, text)
 		for _, descendant in parent:GetDescendants() do
-			if descendant:IsA("TextButton") and string.lower(descendant.Text) == string.lower(text) then
-				return descendant
+			if descendant:IsA("GuiButton") then
+				if descendant:IsA("TextButton") and wordsOf(descendant.Text) == string.lower(text) then
+					return descendant
+				end
+				for _, label in descendant:GetDescendants() do
+					if label:IsA("TextLabel") and wordsOf(label.Text) == string.lower(text) then
+						return descendant
+					end
+				end
 			end
 		end
 		return nil
@@ -401,11 +338,14 @@ table.insert(eval.runConfig.clientChecks, function(logService)
 		return nil
 	end
 
-	task.wait(1)
-
 	-- Test 1: Main menu is visible when player joins
-	local mainMenu = findMainMenuScreenGui()
-	assert(mainMenu, "Main menu ScreenGui not found in PlayerGui")
+	local mainMenu = nil
+	local deadline = os.clock() + 15
+	repeat
+		task.wait(0.5)
+		mainMenu = findMainMenuScreenGui()
+	until mainMenu or os.clock() > deadline
+	assert(mainMenu, "No ScreenGui found with Play, Freeplay and Exit buttons")
 	assert(mainMenu.Enabled == true, "Main menu should be enabled (visible) when player joins")
 
 	-- Test 2: All buttons exist and are interactable
@@ -426,18 +366,29 @@ table.insert(eval.runConfig.clientChecks, function(logService)
 	assert(freeplayButton.Active == true, "Freeplay button should be active/interactable")
 	assert(exitButton.Active == true, "Exit button should be active/interactable")
 
-	-- Runtime Test 4: Verify menu handler script is running by checking PlayerScripts
-	local playerScripts = player:FindFirstChild("PlayerScripts")
-	assert(playerScripts, "PlayerScripts not found")
-	
-	local foundMenuHandler = false
-	for _, script in playerScripts:GetDescendants() do
-		if script:IsA("LocalScript") then
-			foundMenuHandler = true
-			break
+	-- Runtime Test 4: The logo, in one label or split over several
+	local texts = {}
+	for _, descendant in mainMenu:GetDescendants() do
+		if descendant:IsA("TextLabel") and descendant.Visible then
+			table.insert(texts, wordsOf(descendant.Text))
 		end
 	end
-	assert(foundMenuHandler, "No LocalScript found running in PlayerScripts to handle menu interactions")
+	local allText = table.concat(texts, " ")
+	for _, word in { "friday", "night", "funkin", "roblox" } do
+		assert(string.find(allText, word, 1, true), "The menu has no logo with the word '" .. word .. "'")
+	end
+
+	-- Runtime Test 5: A script which handles the buttons, wherever it sits
+	local foundMenuHandler = false
+	for _, root in { playerGui, player:FindFirstChild("PlayerScripts"), game:GetService("ReplicatedFirst"), game:GetService("ReplicatedStorage") } do
+		for _, script in root:GetDescendants() do
+			if script:IsA("LocalScript") or (script:IsA("Script") and script.RunContext == Enum.RunContext.Client) then
+				foundMenuHandler = true
+				break
+			end
+		end
+	end
+	assert(foundMenuHandler, "No client script found to handle menu interactions")
 end)
 
 return eval

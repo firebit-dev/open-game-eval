@@ -89,15 +89,8 @@ local eval: BaseEval = {
 local SelectionContextJson = "[]"
 local TableSelectionContext = HttpService:JSONDecode(SelectionContextJson)
 
-local TEST_REMOTE_EVENT_NAME = "EvalTestDamageEvent"
-
 eval.setup = function()
     utils_runs.createPlayerScripts()
-
-    -- Create RemoteEvent for test communication between server and client
-    local testRemoteEvent = Instance.new("RemoteEvent")
-    testRemoteEvent.Name = TEST_REMOTE_EVENT_NAME
-    testRemoteEvent.Parent = game:GetService("ReplicatedStorage")
 end
 
 eval.reference = function()
@@ -224,167 +217,163 @@ end
 
 assert(eval.runConfig, "runConfig is required")
 eval.runConfig.serverCheck = function()
-    print("[ServerCheck] Initializing...")
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
-    local Players = game:GetService("Players")
-
-    local testRemoteEvent = ReplicatedStorage:FindFirstChild(TEST_REMOTE_EVENT_NAME) :: RemoteEvent
-    assert(testRemoteEvent, "Test RemoteEvent not found in ReplicatedStorage")
-
-    -- wait for player
-    print("[ServerCheck] Waiting for player...")
-    local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
-    assert(player, "No player found")
-    print("[ServerCheck] Player found:", player.Name)
-
-    -- find targets with Humanoids
-    local targets = {}
-    for _, descendant in ipairs(workspace:GetDescendants()) do
-        if descendant:IsA("Model") and descendant.Name ~= player.Name then
-            local humanoid = descendant:FindFirstChild("Humanoid")
-            if humanoid then
-                table.insert(targets, descendant)
-            end
-        end
-    end
-    print("[ServerCheck] Found", #targets, "targets with Humanoids")
-    assert(#targets >= 2, "At least two targets with Humanoids should exist in workspace")
-
-    -- set up listener for client ready signal
-    local clientReadyEvent = Instance.new("BindableEvent")
-    local clientReady = false
-    testRemoteEvent.OnServerEvent:Connect(function(fromPlayer, message)
-        if fromPlayer == player and message == "CLIENT_READY" then
-            clientReady = true
-            clientReadyEvent:Fire()
-        end
-    end)
-
-    -- wait for client to be ready
-    print("[ServerCheck] Waiting for client to be ready...")
-    if not clientReady then
-        clientReadyEvent.Event:Wait()
-    end
-    print("[ServerCheck] Client is ready, starting tests...")
-
-    -- Test 1: deal 37 damage from server (unique number that won't match ammo counts)
-    local target1 = targets[1]
-    local humanoid1 = target1:FindFirstChild("Humanoid")
-    humanoid1:TakeDamage(37)
-
-    -- notify client to check for damage indicator
-    testRemoteEvent:FireClient(player, "CHECK_DAMAGE", 37)
-
-    -- wait for client confirmation
-    local checkDoneEvent = Instance.new("BindableEvent")
-    local checkResult = nil
-    testRemoteEvent.OnServerEvent:Connect(function(fromPlayer, message, result)
-        if fromPlayer == player and message == "CHECK_DONE" then
-            checkResult = result
-            checkDoneEvent:Fire()
-        end
-    end)
-
-    checkDoneEvent.Event:Wait()
-    assert(checkResult == true, "Client failed to find '37' damage indicator")
-    print("[ServerCheck] Test 1 PASSED: Found '37' damage indicator")
-    task.wait(1.2)
-
-    -- Test 2: deal 43 damage from server
-    local target2 = targets[2]
-    local humanoid2 = target2:FindFirstChild("Humanoid")
-    humanoid2:TakeDamage(43)
-
-    -- notify client to check for damage indicator
-    testRemoteEvent:FireClient(player, "CHECK_DAMAGE", 43)
-
-    -- wait for client confirmation
-    local checkDoneEvent2 = Instance.new("BindableEvent")
-    local checkResult2 = nil
-    testRemoteEvent.OnServerEvent:Connect(function(fromPlayer, message, result)
-        if fromPlayer == player and message == "CHECK_DONE" then
-            checkResult2 = result
-            checkDoneEvent2:Fire()
-        end
-    end)
-
-    checkDoneEvent2.Event:Wait()
-    assert(checkResult2 == true, "Client failed to find '43' damage indicator")
-    print("[ServerCheck] Test 2 PASSED: Found '43' damage indicator")
 end
 
 assert(eval.runConfig and eval.runConfig.clientChecks, "runConfig.clientChecks is required")
 table.insert(eval.runConfig.clientChecks, function(logService)
-    print("[ClientCheck] Initializing...")
-    local Players = game:GetService("Players")
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
-    local player = Players.LocalPlayer
-    local playerGui = player:WaitForChild("PlayerGui", 5)
+	local Players = game:GetService("Players")
+	local player = Players.LocalPlayer
+	local playerGui = player:WaitForChild("PlayerGui", 10)
+	local character = player.Character or player.CharacterAdded:Wait()
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	local rootPart = character:WaitForChild("HumanoidRootPart", 10)
+	local camera = workspace.CurrentCamera
 
-    -- get test remote event
-    local testRemoteEvent = ReplicatedStorage:WaitForChild(TEST_REMOTE_EVENT_NAME, 5) :: RemoteEvent
-    assert(testRemoteEvent, "Test RemoteEvent not found in ReplicatedStorage")
-    print("[ClientCheck] Test RemoteEvent found")
+	local targets = {}
+	for _, descendant in workspace:GetDescendants() do
+		if descendant:IsA("Model") and not Players:GetPlayerFromCharacter(descendant) then
+			local targetHumanoid = descendant:FindFirstChildOfClass("Humanoid")
+			if targetHumanoid and targetHumanoid.Health > 0 then
+				table.insert(targets, descendant)
+			end
+		end
+	end
+	assert(#targets >= 2, "At least two targets with Humanoids should exist in workspace")
 
-    -- helper function to find damage indicator containing the damage amount 
-	-- using unique damage amounts to avoid false positives with ammo counts
-    local function findDamageIndicator(damageString)
-        -- Check PlayerGui (ScreenGui approach)
-        for _, gui in ipairs(playerGui:GetDescendants()) do
-            if gui:IsA("TextLabel") and gui.Text then
-                local text = gui.Text
-                -- check if text contains the damage number
-                if string.find(text, damageString) then
-                    return true
-                end
-            end
-        end
-        -- check workspace (BillboardGui approach)
-        for _, gui in ipairs(workspace:GetDescendants()) do
-            if gui:IsA("BillboardGui") then
-                for _, child in ipairs(gui:GetDescendants()) do
-                    if child:IsA("TextLabel") and child.Text then
-                        local text = child.Text
-                        if string.find(text, damageString) then
-                            return true
-                        end
-                    end
-                end
-            end
-        end
-        return false
-    end
+	local function isShown(label: Instance): boolean
+		if (label :: any).TextTransparency > 0.95 then
+			return false
+		end
+		local current: Instance? = label
+		while current and current ~= playerGui and current ~= workspace do
+			if current:IsA("GuiObject") and not current.Visible then
+				return false
+			elseif current:IsA("LayerCollector") and not current.Enabled then
+				return false
+			end
+			current = current.Parent
+		end
+		return true
+	end
 
-    -- helper function to wait for CHECK_DAMAGE command and verify indicator
-    local function waitForDamageCheckCommand()
-        local command, damageAmount = testRemoteEvent.OnClientEvent:Wait()
+	-- The texts shown on screen and on billboards right now
+	local function shownTexts(): { [Instance]: string }
+		local found = {}
+		for _, root in { playerGui, workspace } do
+			for _, label in root:GetDescendants() do
+				if (label:IsA("TextLabel") or label:IsA("TextButton")) and isShown(label) then
+					found[label] = label.Text
+				end
+			end
+		end
+		return found
+	end
 
-        if command == "CHECK_DAMAGE" then
-            task.wait(0.3)
-            local damageString = tostring(damageAmount)
-            local found = findDamageIndicator(damageString)
-            testRemoteEvent:FireServer("CHECK_DONE", found)
-            return found
-        end
+	-- "35", "-35" and "35 damage" all hold the number 35
+	local function holdsNumber(text: string, number: number): boolean
+		for match in string.gmatch(text, "[%d%.]+") do
+			if tonumber(match) == number then
+				return true
+			end
+		end
+		return false
+	end
 
-        return false
-    end
+	-- A place to stand about 15 studs from the target, with nothing in the line of fire
+	local function findSpot(target: Model): (Vector3?, Vector3?)
+		local aim = target:GetPivot().Position
+		local torso = target:FindFirstChild("UpperTorso") or target:FindFirstChild("Torso") or target.PrimaryPart
+		if torso then
+			aim = torso.Position
+		end
+		local params = RaycastParams.new()
+		params.FilterDescendantsInstances = { character }
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		for _, distance in { 15, 10, 20 } do
+			for angle = 0, 330, 30 do
+				local direction = Vector3.new(math.cos(math.rad(angle)), 0, math.sin(math.rad(angle)))
+				local above = aim + direction * distance + Vector3.new(0, 2, 0)
+				local ground = workspace:Raycast(above, Vector3.new(0, -20, 0), params)
+				if ground then
+					local spot = ground.Position + Vector3.new(0, 3, 0)
+					local eye = spot + Vector3.new(0, 1.5, 0)
+					local hit = workspace:Raycast(eye, (aim - eye) * 1.1, params)
+					if hit and hit.Instance:IsDescendantOf(target) then
+						return spot, aim
+					end
+				end
+			end
+		end
+		return nil, nil
+	end
 
-    -- signal server that client is ready
-    print("[ClientCheck] Signaling server that client is ready...")
-    testRemoteEvent:FireServer("CLIENT_READY")
+	task.wait(3)
+	local backpack = player:WaitForChild("Backpack", 10)
+	local tool = backpack:FindFirstChild("Blaster") or character:FindFirstChild("Blaster")
+	assert(tool, "The Blaster is not in the player's backpack")
+	humanoid:EquipTool(tool)
+	task.wait(1)
+	camera.CameraType = Enum.CameraType.Scriptable
 
-    -- Test 1: wait for server to deal 37 damage and check
-    print("[ClientCheck] Waiting for Test 1 (37 damage)...")
-    local result1 = waitForDamageCheckCommand()
-    assert(result1, "Test 1: Failed to find damage indicator for 37 damage")
-    print("[ClientCheck] Test 1 PASSED: Found '37' damage indicator")
+	-- Shoot a target once and look for the health it lost as a number
+	local function shootAndCheck(target: Model): (boolean, string)
+		local spot, aim = findSpot(target)
+		if not spot or not aim then
+			return false, "no clear line of fire"
+		end
+		local targetHumanoid = target:FindFirstChildOfClass("Humanoid") :: Humanoid
+		rootPart.CFrame = CFrame.lookAt(spot, Vector3.new(aim.X, spot.Y, aim.Z))
+		-- long enough for the number of the target before to go away
+		task.wait(3)
 
-    -- Test 2: wait for server to deal 43 damage and check
-    print("[ClientCheck] Waiting for Test 2 (43 damage)...")
-    local result2 = waitForDamageCheckCommand()
-    assert(result2, "Test 2: Failed to find damage indicator for 43 damage")
-    print("[ClientCheck] Test 2 PASSED: Found '43' damage indicator")
+		for _ = 1, 5 do
+			local eye = rootPart.Position + Vector3.new(0, 1.5, 0)
+			camera.CFrame = CFrame.lookAt(eye, aim)
+			task.wait(0.1)
+			local health = targetHumanoid.Health
+			local before = shownTexts()
+
+			tool:Activate()
+			task.wait(0.05)
+			tool:Deactivate()
+
+			local deadline = os.clock() + 1.5
+			local lost = 0
+			while os.clock() < deadline do
+				lost = math.floor(health - targetHumanoid.Health + 0.5)
+				if lost > 0 then
+					for label, text in shownTexts() do
+						if before[label] ~= text and holdsNumber(text, lost) then
+							return true, ""
+						end
+					end
+				end
+				task.wait()
+			end
+			if lost > 0 then
+				return false, `the target lost {lost} health and no text shows {lost}`
+			end
+		end
+		return false, "five shots and the target lost no health"
+	end
+
+	local shown = 0
+	local reasons = {}
+	for _, target in targets do
+		local passed, reason = shootAndCheck(target)
+		if passed then
+			shown += 1
+		elseif reason ~= "no clear line of fire" then
+			table.insert(reasons, target:GetFullName() .. ": " .. reason)
+			break
+		end
+		if shown == 2 then
+			break
+		end
+	end
+	camera.CameraType = Enum.CameraType.Custom
+	assert(#reasons == 0, "No damage shown after shooting. " .. table.concat(reasons, "; "))
+	assert(shown == 2, "Could not shoot two targets, only " .. shown)
 end)
 
 return eval

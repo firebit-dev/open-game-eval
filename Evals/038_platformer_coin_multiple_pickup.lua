@@ -307,12 +307,16 @@ table.insert(eval.runConfig.clientChecks, function(logService)
     assert(successFirst, "Failed to pickup coin the first time.")
     local valueAfterFirst = coinStat.Value
 
-    teleportAway()
-    task.wait(4) 
-
-    teleportToCoin()
-    local successSecond = waitForStat(valueAfterFirst + 1, 4)
-    assert(successSecond, "Failed to pickup coin a second time.")
+	-- the request names no delay, so a coin may take its time to come back: return to it every few seconds
+	local successSecond = false
+	local deadline = os.clock() + 40
+	repeat
+		teleportAway()
+		task.wait(3)
+		teleportToCoin()
+		successSecond = waitForStat(valueAfterFirst + 1, 3)
+	until successSecond or os.clock() > deadline
+	assert(successSecond, "Failed to pickup coin a second time.")
 end)
 
 return eval

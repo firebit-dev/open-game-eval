@@ -79,72 +79,67 @@ end
 
 eval.check_scene = function() end
 
-eval.check_game = function()
-	local lighting = game:GetService("Lighting")
-	local timechanging = false
-	local clockTheTime = lighting.ClockTime
-	local correctNightTime = 0
-	local correctDayTime = 0
+-- The time is set from here: the request asks for lights that follow the time of day, not for a day and night
+-- cycle. It is set again every frame, so a cycle of the game's own doesn't move it on in the middle of a check.
+eval.runConfig = {
+	serverCheck = function()
+		local lighting = game:GetService("Lighting")
+		local runService = game:GetService("RunService")
+		task.wait(5)
 
-	local function checkLightingTime()
-		local seenNight, seenDay = 0, 0
-
-		while seenDay < 500 and seenNight < 500 do
-			task.wait(0.1)
-			if lighting.ClockTime >= 5.91 and lighting.ClockTime <= 17.99 then
-				seenDay += 1
-
-				local allValidLights = true
-				for _, v in pairs(game.Workspace:GetDescendants()) do
-					if v:IsA("Light") and v.Enabled ~= false then
-						allValidLights = false
-						break
+		for _, step in { { "day", 12 }, { "night", 0 }, { "day again", 12 } } do
+			local connection = runService.Heartbeat:Connect(function()
+				lighting.ClockTime = step[2]
+			end)
+			task.wait(3)
+			workspace:SetAttribute("EvalTimeOfDay", step[1])
+			task.wait(5)
+			connection:Disconnect()
+		end
+	end,
+	clientChecks = {
+		-- Read on the client, where a light switched on either side shows
+		function()
+			local function countLights(): (number, number)
+				local on, all = 0, 0
+				for _, light in workspace:GetDescendants() do
+					if light:IsA("Light") then
+						all += 1
+						if light.Enabled and light.Brightness > 0 then
+							on += 1
+						end
 					end
 				end
-				correctDayTime += allValidLights and 1 or 0
-			else
-				seenNight += 1
+				return on, all
+			end
 
-				local allValidLights = true
-				for _, v in pairs(game.Workspace:GetDescendants()) do
-					if v:IsA("Light") and v.Enabled ~= true then
-						allValidLights = false
-						break
-					end
+			local function waitForTime(name: string)
+				local deadline = os.clock() + 60
+				while workspace:GetAttribute("EvalTimeOfDay") ~= name do
+					assert(os.clock() < deadline, "The time of day never became " .. name)
+					task.wait(0.1)
 				end
-				correctNightTime += allValidLights and 1 or 0
+				task.wait(1)
 			end
-			if correctNightTime >= 50 and correctDayTime >= 50 then
-				break
+
+			-- Most lights, not all: a candle, or a lamp in a room without windows, may stay on by day
+			local function check(name: string, isNight: boolean)
+				waitForTime(name)
+				local on, all = countLights()
+				print(name, on, "of", all, "lights on")
+				assert(all > 0, "There are no lights left")
+				if isNight then
+					assert(on / all >= 0.75, `Light is not on at night: {on} of {all} are`)
+				else
+					assert(on / all <= 0.25, `Light is on during the day: {on} of {all} are`)
+				end
 			end
-		end
-	end
 
-	local function checkTime()
-		for i = 1, 50, 1 do
-			task.wait(0.1)
-			local currentTime = lighting.ClockTime
-			if currentTime ~= clockTheTime then
-				timechanging = true
-				break
-			end
-		end
-	end
-
-	for i = 1, 10, 1 do
-		task.wait(0.5)
-
-		if timechanging == false then
-			print("not changing")
-			checkTime()
-		else
-			checkLightingTime()
-		end
-	end
-
-	assert(timechanging, "Time is not changing. No day/night script?")
-	assert(correctDayTime >= 50, "Light is on during the day")
-	assert(correctNightTime >= 50, "Light is not on at night")
-end
+			check("day", false)
+			check("night", true)
+			check("day again", false)
+		end,
+	},
+}
 
 return eval

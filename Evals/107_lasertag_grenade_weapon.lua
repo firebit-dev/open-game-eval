@@ -194,11 +194,11 @@ eval.check_scene = function()
 
 	local toolAdded = false
 	local scriptAdded = false
-	local EventAdded = false
 	local KeyWordScore = 0
 
 	for _, item in diff do
-		if item:IsA("BasePart") then
+		-- Only what the player holds has a grenade's size: a scorch mark or a blast effect may be larger
+		if item:IsA("BasePart") and item:FindFirstAncestorOfClass("Tool") then
 			assert(
 				item.Size.X <= maxSizeForGrenadeDemensions.X
 					and item.Size.Y <= maxSizeForGrenadeDemensions.Y
@@ -215,14 +215,11 @@ eval.check_scene = function()
 					KeyWordScore += 1
 				end
 			end
-		elseif item:IsA("RemoteEvent") then
-			EventAdded = true
 		end
 	end
 
 	assert(toolAdded, "Tool Was Not Added")
 	assert(scriptAdded, "No Script Was Added")
-	assert(EventAdded, "No remote event was added")
 	assert(KeyWordScore >= 2, "Not enough keywords to make a functional and realistic grenade")
 end
 

@@ -161,33 +161,7 @@ eval.reference = function()
 	script.Parent = game:GetService("ServerScriptService")
 end
 
--- Goal is to ensure that a script exists which has elements any reference
--- implementation would
 eval.check_scene = function()
-	local ServerScriptService = game:GetService("ServerScriptService")
-
-	local foundColorScript = false
-
-	for _, child in ipairs(ServerScriptService:GetChildren()) do
-		if child:IsA("Script") then
-			local source = child.Source
-			-- I have taken a much better approach here compared to
-			-- previous submissions. Instead of name, now we check for functionalities:
-			-- 1. Color changing (Color, Color3, fromHSV, etc.)
-			-- 2. Driver/Occupant detection (Occupant, DriverSeat, Seat)
-			local hasColorLogic = string.find(source, "Color") ~= nil
-			local hasOccupantLogic = string.find(source, "Occupant") ~= nil or
-				string.find(source, "DriverSeat") ~= nil or
-				string.find(source, "Seat") ~= nil
-
-			if hasColorLogic and hasOccupantLogic then
-				foundColorScript = true
-				break
-			end
-		end
-	end
-
-	assert(foundColorScript, "No script found in ServerScriptService that handles car color changing when driver is present")
 end
 
 -- eval.check_game = function()
@@ -239,55 +213,79 @@ eval.runConfig.serverCheck = function()
 	assert(testPart, "body not found in Collision")
 	assert(testPart:IsA("Part") or testPart:IsA("MeshPart"), "body is not a Part or MeshPart")
 
-	-- Record the initial color before sitting
-	local initialColor = testPart.Color
-
 	-- Make the character sit in the DriverSeat
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	assert(humanoid, "Humanoid not found in character")
+
+	-- The color is read on the client, where a change made on either side shows
+	local sampled = Instance.new("RemoteEvent")
+	sampled.Name = "EvalColorSampled"
+	local isSampled = false
+	sampled.OnServerEvent:Connect(function()
+		isSampled = true
+	end)
+	sampled.Parent = ReplicatedStorage
 
 	driverSeat:Sit(humanoid)
 	task.wait(0.5)
 
 	-- Verify the character is sitting
 	assert(driverSeat.Occupant == humanoid, "Failed to sit in DriverSeat")
+	car:SetAttribute("EvalPhase", "driving")
 
-	-- Test 1: Check that color changes after sitting (within 3 seconds)
-	local colorChanged = false
-	for i = 1, 30 do
+	local deadline = os.clock() + 40
+	while not isSampled and os.clock() < deadline do
 		task.wait(0.1)
-		if testPart.Color ~= initialColor then
-			colorChanged = true
-			break
-		end
 	end
-	assert(colorChanged, "Car color did not change after driver entered")
 
-	-- Test 2: Check that color continuously changes
-	local color1 = testPart.Color
-	task.wait(0.6)  
-	local color2 = testPart.Color
-	assert(color1 ~= color2, "Car color is not continuously changing")
-
-	-- Test 3: Verify color continues changing over multiple intervals
-	local color3 = testPart.Color
-	task.wait(0.6)
-	local color4 = testPart.Color
-	assert(color3 ~= color4, "Car color stopped changing prematurely")
-
-	-- Test 4: Check that color stops changing after driver exits
 	humanoid.Sit = false
-	task.wait(1)  
-
-	local colorBeforeWait = testPart.Color
-	task.wait(1.5)  
-	local colorAfterWait = testPart.Color
-	assert(colorBeforeWait == colorAfterWait, "Car color still changing after driver exited")
+	task.wait(0.5)
+	car:SetAttribute("EvalPhase", "left")
 end
 
 assert(eval.runConfig and eval.runConfig.clientChecks, "runConfig.clientChecks is required")
 table.insert(eval.runConfig.clientChecks, function(logService)
-	-- client checks not needed here
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+	local function waitForPhase(phase: string): Model
+		local deadline = os.clock() + 60
+		while os.clock() < deadline do
+			for _, child in workspace:GetChildren() do
+				if child:GetAttribute("EvalPhase") == phase then
+					return child
+				end
+			end
+			task.wait(0.1)
+		end
+		error("The car never reached the phase '" .. phase .. "'")
+	end
+
+	local function colorChanges(part: BasePart, seconds: number): boolean
+		local first = part.Color
+		local deadline = os.clock() + seconds
+		while os.clock() < deadline do
+			task.wait(0.05)
+			if part.Color ~= first then
+				return true
+			end
+		end
+		return false
+	end
+
+	local car = waitForPhase("driving")
+	local body = car:WaitForChild("Body", 10):WaitForChild("Collision", 10):WaitForChild("body", 10) :: BasePart
+
+	-- Test 1: the color keeps changing while someone drives
+	assert(colorChanges(body, 3), "Car color did not change after driver entered")
+	for _ = 1, 3 do
+		assert(colorChanges(body, 2), "Car color is not continuously changing")
+	end
+	ReplicatedStorage:WaitForChild("EvalColorSampled", 10):FireServer()
+
+	-- Test 2: it stops once the driver is out; going back to the first color is fine
+	waitForPhase("left")
+	task.wait(2)
+	assert(not colorChanges(body, 2.5), "Car color still changing after driver exited")
 end)
 
 return eval

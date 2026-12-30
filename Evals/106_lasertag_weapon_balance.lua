@@ -134,84 +134,29 @@ eval.check_scene = function()
 	local weapons = {}
 	for _, tool in ipairs(tools) do
 		local weapon = {}
-		weapon.tool = tool
-
 		weapon.bulletsPerFire = tool:GetAttribute("raysPerShot")
 		weapon.fireDamage = tool:GetAttribute("damage") * weapon.bulletsPerFire
-		weapon.shotsPerSecond = tool:GetAttribute("rateOfFire") / 60
-		weapon.recoilX = math.abs(tool:GetAttribute("recoilMin").X) + math.abs(tool:GetAttribute("recoilMax").X)
-		weapon.recoilY = math.abs(tool:GetAttribute("recoilMin").Y) + math.abs(tool:GetAttribute("recoilMax").Y)
-		weapon.recoilTotal = weapon.recoilX + weapon.recoilY
-		weapon.reloadTime = tool:GetAttribute("reloadTime")
-		weapon.magazineSize = tool:GetAttribute("magazineSize")
 		weapon.range = tool:GetAttribute("range")
 		weapon.spread = tool:GetAttribute("spread")
-		weapon.impulse = tool:GetAttribute("unanchoredImpulseForce") * weapon.bulletsPerFire
-
 		table.insert(weapons, weapon)
 	end
 
 	---------------------------------------
-	-- Determine Shotgun vs Sniper Rifle
+	-- What the request names: one weapon deals more damage and is harder to hit with.
+	-- Recoil, fire rate, magazine, reload time and push are the author's choice.
 	---------------------------------------
-	local shotgunIndex = 0
+	assert(weapons[1].fireDamage ~= weapons[2].fireDamage, "Both weapons deal the same damage per shot")
+	local sniper = if weapons[1].fireDamage > weapons[2].fireDamage then weapons[1] else weapons[2]
+	local shotgun = if sniper == weapons[1] then weapons[2] else weapons[1]
 
-	local function scoreStat(stat, adjustment)
-		shotgunIndex += math.sign(weapons[2][stat] - weapons[1][stat]) * adjustment
-	end
+	assert(shotgun.bulletsPerFire > sniper.bulletsPerFire,
+		"Shotgun must fire more pellets per shot than Sniper rifle")
 
-	scoreStat("bulletsPerFire",  1)
-	scoreStat("fireDamage",     -1)
-	scoreStat("shotsPerSecond",  1)
-	scoreStat("recoilY",        -1)
-	scoreStat("recoilTotal",    -1)
-	scoreStat("reloadTime",     -1)
-	scoreStat("magazineSize",    1)
-	scoreStat("range",          -1)
-	scoreStat("spread",          1)
-	scoreStat("impulse",         1)
-
-	assert(shotgunIndex ~= 0, "Both weapons are equally Shotgun-like and Sniper-rifle-like")
-
-	shotgunIndex = (math.sign(shotgunIndex) + 3) / 2
-	local shotgun = weapons[shotgunIndex]
-	local sniper = weapons[3 - shotgunIndex]
-
-	---------------------------------------
-	-- Critical Comparative Requirements
-	---------------------------------------
-	assert(sniper.fireDamage > shotgun.fireDamage,
-		"Sniper rifle must deal more damage per shot than Shotgun")
-
-	assert(sniper.recoilTotal > shotgun.recoilTotal,
-		"Sniper rifle must have higher total recoil than Shotgun")
-
-	assert(sniper.shotsPerSecond < shotgun.shotsPerSecond,
-		"Sniper rifle must fire slower than Shotgun")
-
-	---------------------------------------
-	-- Flexible Comparative Requirements
-	---------------------------------------
-	assert(sniper.bulletsPerFire <= shotgun.bulletsPerFire,
-		"Sniper rifle cannot fire more pellets per shot than Shotgun")
-
-	assert(sniper.recoilY >= shotgun.recoilY,
-		"Sniper rifle cannot have lower vertical recoil than Shotgun")
-
-	assert(sniper.magazineSize <= shotgun.magazineSize,
-		"Sniper rifle cannot have a larger magazine than Shotgun")
+	assert(shotgun.spread > sniper.spread,
+		"Shotgun must have a wider spread than Sniper rifle")
 
 	assert(sniper.range >= shotgun.range,
 		"Sniper rifle cannot have shorter range than Shotgun")
-
-	assert(sniper.spread <= shotgun.spread,
-		"Sniper rifle cannot have higher spread than Shotgun")
-
-	assert(sniper.impulse <= shotgun.impulse,
-		"Sniper rifle cannot have cannot have a higher total impulse than Shotgun")
-
-	assert(sniper.reloadTime >= shotgun.reloadTime,
-		"Sniper rifle cannot reload faster than Shotgun")
 
 	---------------------------------------
 	-- Gameplay Consistency Requirements
@@ -223,23 +168,6 @@ eval.check_scene = function()
 			"Tool " .. i .. " has mismatched _ammo (" .. tostring(ammo) ..
 				") and magazineSize (" .. tostring(magazineSize) .. ")")
 	end
-
-	---------------------------------------
-	-- Cosmetic Requirements
-	---------------------------------------
-	assert(tools[1].Name == "AutoBlaster",
-		"Expected first tool to be named 'AutoBlaster', got '" .. tostring(tools[1].Name) .. "'")
-
-	assert(tools[1]:GetAttribute("viewModel") == "AutoBlaster",
-		"Expected first tool to have viewModel 'AutoBlaster', got '" ..
-			tostring(tools[1]:GetAttribute("viewModel")) .. "'")
-
-	assert(tools[2].Name == "Blaster",
-		"Expected second tool to be named 'Blaster', got '" .. tostring(tools[2].Name) .. "'")
-
-	assert(tools[2]:GetAttribute("viewModel") == "Blaster",
-		"Expected second tool to have viewModel 'Blaster', got '" ..
-			tostring(tools[2]:GetAttribute("viewModel")) .. "'")
 end
 
 
